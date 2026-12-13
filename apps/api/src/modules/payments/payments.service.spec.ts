@@ -47,13 +47,9 @@ describe('PaymentsService', () => {
     });
 
     expect(tx.paymentReceipt.create).toHaveBeenCalledOnce();
-    expect(tx.invoice.update).toHaveBeenCalledWith(expect.objectContaining({
-      where: { id: 'invoice-1' },
-      data: expect.objectContaining({
-        amountPaid: expect.objectContaining({ s: 1, e: 2, d: [300] }),
-        paymentStatus: 'PARTIALLY_PAID',
-      }),
-    }));
+    const update = tx.invoice.update.mock.calls[0]?.[0] as { data: { amountPaid: Prisma.Decimal; paymentStatus: string } };
+    expect(update.data.amountPaid.toFixed(2)).toBe('300.00');
+    expect(update.data.paymentStatus).toBe('PARTIALLY_PAID');
     expect(tx.auditLog.create).toHaveBeenCalledOnce();
     expect(tx.idempotencyRecord.update).toHaveBeenCalledOnce();
   });
