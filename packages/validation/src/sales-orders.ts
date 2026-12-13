@@ -16,7 +16,16 @@ export const createSalesOrderSchema = z.object({
     unitPrice: decimalMoney.optional(),
     discountAmount: decimalMoney.optional(),
   }).strict()).min(1).max(200),
-}).strict();
+}).strict().superRefine((value, context) => {
+  const ids = value.lines.map((line) => line.productId);
+  if (new Set(ids).size !== ids.length) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['lines'],
+      message: 'Each product may appear only once per order; combine duplicate quantities',
+    });
+  }
+});
 
 export const salesOrderQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
