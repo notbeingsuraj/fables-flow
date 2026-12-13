@@ -12,6 +12,7 @@ import { ProductsModule } from './modules/products/products.module';
 import { WarehousesModule } from './modules/warehouses/warehouses.module';
 import { InventoryModule } from './modules/inventory/inventory.module';
 import { SalesOrdersModule } from './modules/sales-orders/sales-orders.module';
+import { InvoicesModule } from './modules/invoices/invoices.module';
 import { TenantMiddleware } from './core/context/tenant.middleware';
 
 @Module({
@@ -27,6 +28,7 @@ import { TenantMiddleware } from './core/context/tenant.middleware';
     WarehousesModule,
     InventoryModule,
     SalesOrdersModule,
+    InvoicesModule,
   ],
   controllers: [AppController],
   providers: [AppService],
