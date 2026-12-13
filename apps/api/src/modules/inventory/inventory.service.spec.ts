@@ -4,15 +4,31 @@ import { InventoryService } from './inventory.service';
 import type { PrismaService } from '../../prisma/prisma.service';
 
 describe('InventoryService stock ledger', () => {
+  const tx = {
+    idempotencyRecord: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
+    product: { findFirst: vi.fn() },
+    warehouse: { findFirst: vi.fn() },
+    stockMovement: { groupBy: vi.fn(), create: vi.fn() },
+    auditLog: { create: vi.fn() },
+    $queryRaw: vi.fn(),
+  };
   const prisma = {
-    stockMovement: {
-      groupBy: vi.fn(),
-    },
+    stockMovement: { groupBy: vi.fn() },
+    idempotencyRecord: { findUnique: vi.fn() },
+    $transaction: vi.fn(async (callback: (transaction: typeof tx) => Promise<unknown>) => callback(tx)),
   };
   let service: InventoryService;
 
   beforeEach(() => {
     vi.clearAllMocks();
+    tx.idempotencyRecord.findUnique.mockResolvedValue(null);
+    tx.idempotencyRecord.create.mockResolvedValue({ id: 'idem-a' });
+    tx.idempotencyRecord.update.mockResolvedValue({ id: 'idem-a' });
+    tx.product.findFirst.mockResolvedValue({ id: 'product-a' });
+    tx.warehouse.findFirst.mockResolvedValue({ id: 'warehouse-a' });
+    tx.stockMovement.groupBy.mockResolvedValue([]);
+    tx.stockMovement.create.mockResolvedValue({ id: 'movement-a', quantity: '5.000' });
+    tx.auditLog.create.mockResolvedValue({ id: 'audit-a' });
     service = new InventoryService(prisma as unknown as PrismaService);
   });
 
@@ -49,6 +65,39 @@ describe('InventoryService stock ledger', () => {
     expect(result).toEqual([
       { productId: 'product-a', warehouseId: 'warehouse-a', quantity: '9.250' },
     ]);
+  });
+
+  it('records an inventory movement and its idempotency response atomically', async () => {
+    const result = await service.createMovement('org-a', 'user-a', 'stock-movement-0001', {
+      productId: 'product-a',
+      warehouseId: 'warehouse-a',
+      movementType: 'OPENING',
+      quantity: '5.000',
+    });
+
+    expect(prisma.$transaction).toHaveBeenCalledOnce();
+    expect(tx.idempotencyRecord.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        organizationId: 'org-a',
+        actorId: 'user-a',
+        operation: 'inventory.movement.create',
+        key: 'stock-movement-0001',
+      }),
+    });
+    expect(tx.stockMovement.create).toHaveBeenCalledOnce();
+    expect(tx.auditLog.create).toHaveBeenCalledOnce();
+    expect(tx.idempotencyRecord.update).toHaveBeenCalledOnce();
+    expect(result).toEqual({ id: 'movement-a', quantity: '5.000' });
+  });
+
+  it('rejects inventory movement requests without a valid idempotency key', async () => {
+    await expect(service.createMovement('org-a', 'user-a', 'short', {
+      productId: 'product-a',
+      warehouseId: 'warehouse-a',
+      movementType: 'OPENING',
+      quantity: '1',
+    })).rejects.toThrow('Idempotency-Key');
+    expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
   it('applies product and warehouse filters without accepting a client tenant id', async () => {
