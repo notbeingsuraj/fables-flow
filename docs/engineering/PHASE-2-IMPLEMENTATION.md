@@ -43,7 +43,8 @@ All routes are under `/api/v1`.
 | POST | `/sales-orders/:id/fulfil` | `sales-orders.manage` | Partial or complete stock dispatch |
 | POST | `/sales-orders/:id/cancel` | `sales-orders.manage` | Cancel and release unfulfilled reservation |
 | POST | `/invoices/from-sales-order/:salesOrderId` | `invoices.issue` | Issue immutable invoice for fulfilled, uninvoiced quantities |
-| GET | `/invoices/:id` | `invoices.read` | Read invoice and persisted seller/buyer/tax snapshots |\n| PATCH | `/organizations/me/tax-profile` | `settings.edit` | Configure seller legal name, GSTIN, state code and registered address |
+| GET | `/invoices/:id` | `invoices.read` | Read invoice and persisted seller/buyer/tax snapshots |
+| PATCH | `/organizations/me/tax-profile` | `settings.edit` | Configure seller legal name, GSTIN, state code and registered address |
 
 ### Security and correctness
 - Tenant IDs are sourced from the verified JWT payload, not request bodies.
