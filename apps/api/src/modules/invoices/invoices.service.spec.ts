@@ -94,7 +94,7 @@ describe('InvoicesService', () => {
       registeredAddress: { line1: 'Seller Road', stateCode: '06' },
     });
     tx.financialSequence.upsert.mockResolvedValue({ prefix: 'INV', nextNumber: 1 });
-    tx.invoice.create.mockImplementation(async ({ data }: { data: Record<string, any> }) => ({
+    tx.invoice.create.mockImplementation(async ({ data }: { data: { invoiceNumber: string; lines: { createMany: { data: Array<Record<string, unknown>> } } } }) => ({
       id: 'invoice-1',
       invoiceNumber: data.invoiceNumber,
       lines: data.lines.createMany.data,
