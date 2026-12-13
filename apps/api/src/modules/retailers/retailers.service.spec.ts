@@ -40,7 +40,7 @@ describe('RetailersService tenant boundaries', () => {
     expect(prisma.retailer.count).toHaveBeenCalledWith({
       where: expect.objectContaining({ organizationId: 'org-a', deletedAt: null }),
     });
-    expect(result.meta.totalCount).toBe(1);
+    expect(result).toEqual(expect.objectContaining({ meta: expect.objectContaining({ totalCount: 1 }) }));
   });
 
   it('does not return a retailer belonging to another organization', async () => {
