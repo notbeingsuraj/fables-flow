@@ -37,8 +37,11 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
           'OrganizationSetting',
           'User',
           'Role',
-          'RolePermission',
           'AuditLog',
+          'Retailer',
+          'Product',
+          'Warehouse',
+          'StockMovement',
         ];
 
         if (tenantId && params.model && tenantEntities.includes(params.model)) {
