@@ -114,6 +114,40 @@ describe('InventoryService stock ledger', () => {
     expect(tx.auditLog.create).not.toHaveBeenCalled();
   });
 
+  it('rejects reuse of an inventory idempotency key with a different payload', async () => {
+    tx.idempotencyRecord.findUnique.mockResolvedValue({
+      requestHash: 'a-different-request-hash',
+      response: { id: 'movement-existing' },
+    });
+
+    await expect(service.createMovement('org-a', 'user-a', 'stock-movement-0003', {
+      productId: 'product-a',
+      warehouseId: 'warehouse-a',
+      movementType: 'OPENING',
+      quantity: '7.000',
+    })).rejects.toThrow('different request');
+
+    expect(tx.stockMovement.create).not.toHaveBeenCalled();
+  });
+
+  it('retries a serialization conflict for an inventory movement', async () => {
+    const serializationConflict = new Prisma.PrismaClientKnownRequestError(
+      'Transaction failed due to a write conflict or a deadlock. Please retry your transaction',
+      { code: 'P2034', clientVersion: 'test' },
+    );
+    prisma.$transaction.mockRejectedValueOnce(serializationConflict);
+
+    await service.createMovement('org-a', 'user-a', 'stock-movement-0004', {
+      productId: 'product-a',
+      warehouseId: 'warehouse-a',
+      movementType: 'OPENING',
+      quantity: '3.000',
+    });
+
+    expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+    expect(tx.stockMovement.create).toHaveBeenCalledOnce();
+  });
+
   it('rejects inventory movement requests without a valid idempotency key', async () => {
     await expect(service.createMovement('org-a', 'user-a', 'short', {
       productId: 'product-a',
