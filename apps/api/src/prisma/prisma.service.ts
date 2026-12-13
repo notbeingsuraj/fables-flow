@@ -64,27 +64,27 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
             // Preserve single-row update/delete semantics while enforcing tenant scope.
             args.where = {
               ...args.where,
-              organizationId: args.where?.['organizationId'] ?? tenantId,
+              organizationId: tenantId,
             };
           }
 
           // ── CREATE OPS ────────────────────────────────────────────────────────────
           if (params.action === 'create') {
             const data = args.data as Record<string, unknown>;
-            if (data && data['organizationId'] === undefined) {
+            if (data) {
               data['organizationId'] = tenantId;
             }
           }
 
           if (params.action === 'upsert' && args.create) {
-            args.create.organizationId = args.create.organizationId ?? tenantId;
+            args.create.organizationId = tenantId;
           }
 
           if (params.action === 'createMany') {
             if (Array.isArray(args.data)) {
               args.data = (args.data as Record<string, unknown>[]).map((item) => ({
                 ...item,
-                organizationId: item['organizationId'] ?? tenantId,
+                organizationId: tenantId,
               }));
             }
           }
