@@ -12,7 +12,7 @@ import { ApiBearerAuth, ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger
 import {
   createSalesOrderSchema,
   fulfilSalesOrderSchema,
-  salesOrderQuerySchema,
+  salesOrderQuerySchema,\n  updateSalesOrderDraftSchema,
 } from '@fables-flow/validation';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { RequirePermissions } from '../auth/decorators/permissions.decorator';
@@ -62,6 +62,27 @@ export class SalesOrdersController {
       actorId,
       key,
       createSalesOrderSchema.parse(body),
+    );
+  }
+
+
+  @Patch(':id')
+  @RequirePermissions('sales-orders.manage')
+  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  @ApiOperation({ summary: 'Replace the contents of a draft sales order' })
+  updateDraft(
+    @CurrentUser('orgId') organizationId: string,
+    @CurrentUser('sub') actorId: string,
+    @Param('id') id: string,
+    @Headers('idempotency-key') key: string,
+    @Body() body: unknown,
+  ): Promise<unknown> {
+    return this.salesOrders.updateDraft(
+      organizationId,
+      actorId,
+      id,
+      key,
+      updateSalesOrderDraftSchema.parse(body),
     );
   }
 
