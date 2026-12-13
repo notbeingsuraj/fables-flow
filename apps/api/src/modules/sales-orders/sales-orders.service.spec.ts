@@ -35,7 +35,7 @@ describe('SalesOrdersService', () => {
     retailer: { findFirst: vi.fn() },
     warehouse: { findFirst: vi.fn() },
     product: { findMany: vi.fn() },
-    salesOrder: { create: vi.fn() },
+    salesOrder: { create: vi.fn(), findFirst: vi.fn() },\n    salesOrderLine: { createMany: vi.fn() },
     auditLog: { create: vi.fn() },
   };
 
@@ -78,8 +78,8 @@ describe('SalesOrdersService', () => {
     const createCall = tx.salesOrder.create.mock.calls[0]?.[0] as {
       data: OrderCreateData;
     };
-    const line = createCall.data.lines.create[0];
-    expect(createCall.data.organizationId).toBe('org-a');
+    const line = (tx.salesOrderLine.createMany.mock.calls[0]?.[0] as { data: Array<Record<string, unknown>> }).data[0];
+    expect(createCall.data.organizationId).toBe('org-a');\n    expect(tx.salesOrderLine.createMany).toHaveBeenCalledOnce();
     expect(line.skuSnapshot).toBe('SKU-001');
     expect((line.taxableValue as Prisma.Decimal).toFixed(2)).toBe('190.00');
     expect((line.cgstAmount as Prisma.Decimal).toFixed(2)).toBe('17.10');
