@@ -6,7 +6,6 @@ import type { PrismaService } from '../../prisma/prisma.service';
 type OrderCreateData = {
   organizationId: string;
   grandTotal: Prisma.Decimal;
-  lines: { create: Array<Record<string, unknown>> };
   [key: string]: unknown;
 };
 
@@ -24,8 +23,6 @@ describe('SalesOrdersService', () => {
     isActive: true,
   };
 
-
-
   const tx = {
     idempotencyRecord: {
       findUnique: vi.fn(),
@@ -35,7 +32,8 @@ describe('SalesOrdersService', () => {
     retailer: { findFirst: vi.fn() },
     warehouse: { findFirst: vi.fn() },
     product: { findMany: vi.fn() },
-    salesOrder: { create: vi.fn(), findFirst: vi.fn() },\n    salesOrderLine: { createMany: vi.fn() },
+    salesOrder: { create: vi.fn(), findFirst: vi.fn() },
+    salesOrderLine: { createMany: vi.fn() },
     auditLog: { create: vi.fn() },
   };
 
@@ -53,10 +51,12 @@ describe('SalesOrdersService', () => {
     tx.retailer.findFirst.mockResolvedValue({ id: 'retailer-a' });
     tx.warehouse.findFirst.mockResolvedValue({ id: 'warehouse-a' });
     tx.product.findMany.mockResolvedValue([product]);
-    tx.salesOrder.create.mockImplementation(({ data }: { data: OrderCreateData }) => ({
-      ...data,
-      id: 'order-a',
-      lines: data.lines.create,
+    tx.salesOrder.create.mockResolvedValue({ id: 'order-a', organizationId: 'org-a' });
+    tx.salesOrderLine.createMany.mockResolvedValue({ count: 1 });
+    tx.salesOrder.findFirst.mockImplementation(({ where }: { where: { id: string } }) => ({
+      id: where.id,
+      organizationId: 'org-a',
+      lines: [],
     }));
     tx.auditLog.create.mockResolvedValue({ id: 'audit-a' });
     service = new SalesOrdersService(prisma as unknown as PrismaService);
@@ -73,13 +73,15 @@ describe('SalesOrdersService', () => {
         unitPrice: '100.00',
         discountAmount: '10.00',
       }],
-    }) as { organizationId: string; lines: Array<Record<string, unknown>> };
+    }) as { organizationId: string };
 
-    const createCall = tx.salesOrder.create.mock.calls[0]?.[0] as {
-      data: OrderCreateData;
+    const createCall = tx.salesOrder.create.mock.calls[0]?.[0] as { data: OrderCreateData };
+    const lineCall = tx.salesOrderLine.createMany.mock.calls[0]?.[0] as {
+      data: Array<Record<string, unknown>>;
     };
-    const line = (tx.salesOrderLine.createMany.mock.calls[0]?.[0] as { data: Array<Record<string, unknown>> }).data[0];
-    expect(createCall.data.organizationId).toBe('org-a');\n    expect(tx.salesOrderLine.createMany).toHaveBeenCalledOnce();
+    const line = lineCall.data[0];
+    expect(createCall.data.organizationId).toBe('org-a');
+    expect(line.organizationId).toBe('org-a');
     expect(line.skuSnapshot).toBe('SKU-001');
     expect((line.taxableValue as Prisma.Decimal).toFixed(2)).toBe('190.00');
     expect((line.cgstAmount as Prisma.Decimal).toFixed(2)).toBe('17.10');
