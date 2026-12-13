@@ -32,8 +32,8 @@ describe('SalesOrdersService', () => {
     retailer: { findFirst: vi.fn() },
     warehouse: { findFirst: vi.fn() },
     product: { findMany: vi.fn() },
-    salesOrder: { create: vi.fn(), findFirst: vi.fn() },
-    salesOrderLine: { createMany: vi.fn() },
+    salesOrder: { create: vi.fn(), findFirst: vi.fn(), update: vi.fn() },
+    salesOrderLine: { createMany: vi.fn(), deleteMany: vi.fn() },
     auditLog: { create: vi.fn() },
   };
 
@@ -53,6 +53,8 @@ describe('SalesOrdersService', () => {
     tx.product.findMany.mockResolvedValue([product]);
     tx.salesOrder.create.mockResolvedValue({ id: 'order-a', organizationId: 'org-a' });
     tx.salesOrderLine.createMany.mockResolvedValue({ count: 1 });
+    tx.salesOrderLine.deleteMany.mockResolvedValue({ count: 0 });
+    tx.salesOrder.update.mockResolvedValue({ id: 'order-a' });
     tx.salesOrder.findFirst.mockImplementation(({ where }: { where: { id: string } }) => ({
       id: where.id,
       organizationId: 'org-a',
@@ -117,11 +119,8 @@ describe('SalesOrdersService', () => {
         grandTotal: new Prisma.Decimal('118'),
         lines: [{ id: 'new-line', skuSnapshot: 'SKU-001' }],
       });
-    (tx as unknown as { salesOrderLine: { deleteMany: ReturnType<typeof vi.fn> } }).salesOrderLine = {
-      deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
-      createMany: tx.salesOrderLine.createMany,
-    };
-    tx.salesOrder.update = vi.fn().mockImplementation(({ data }: { data: Record<string, unknown> }) => ({
+    tx.salesOrderLine.deleteMany.mockResolvedValue({ count: 1 });
+    tx.salesOrder.update.mockImplementation(({ data }: { data: Record<string, unknown> }) => ({
       id: 'order-a',
       organizationId: 'org-a',
       retailerId: data.retailerId,
