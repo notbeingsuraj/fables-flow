@@ -123,10 +123,11 @@ export class InventoryService {
     actorId: string,
     input: CreateStockMovementInput,
   ): Promise<unknown> {
-    return tx.$transaction ? Promise.reject(new Error('Unexpected nested transaction')) : (async () => {
+    // This helper is deliberately called inside the idempotency transaction.
+
       // Serialize stock changes for the same SKU before checking available quantity.
       // The lock is taken on the tenant-owned product row, then ledger balance is read.
-      await tx.$queryRaw`SELECT id FROM products WHERE id = \${input.productId}::uuid AND organization_id = \${organizationId}::uuid FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM products WHERE id = ${input.productId}::uuid AND organization_id = ${organizationId}::uuid FOR UPDATE`;
 
       const [product, warehouse] = await Promise.all([
         tx.product.findFirst({
@@ -155,7 +156,7 @@ export class InventoryService {
       }
       const outbound = !INBOUND_TYPES.has(input.movementType);
       if (outbound && available.lessThan(input.quantity)) {
-        throw new BadRequestException(`Insufficient stock. Available: \${available.toFixed(3)}`);
+        throw new BadRequestException(`Insufficient stock. Available: ${available.toFixed(3)}`);
       }
 
       const movement = await tx.stockMovement.create({
@@ -190,6 +191,5 @@ export class InventoryService {
         },
       });
       return movement;
-    })();
   }
 }
