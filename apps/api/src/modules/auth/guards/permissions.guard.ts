@@ -17,26 +17,25 @@ export class PermissionsGuard implements CanActivate {
       context.getClass(),
     ]);
 
-    if (!requiredPermissions || requiredPermissions.length === 0) {
-      return true;
-    }
+    if (!requiredPermissions?.length) return true;
 
-    const { user } = context.switchToHttp().getRequest() as { user: JwtPayload };
-    if (!user) {
-      return false;
-    }
+    const { user } = context.switchToHttp().getRequest() as { user?: JwtPayload };
+    if (!user?.orgId || !user.roleId) return false;
 
-    // Since Prisma middleware injects organizationId implicitly based on AsyncLocalStorage,
-    // we could just fetch permissions. But wait: PermissionsGuard runs BEFORE controller,
-    // inside the request lifecycle. TenantMiddleware runs before Guards and sets TenantContext.
-    // So this query is automatically tenant-isolated.
+    // Role ownership is checked explicitly. RolePermission has no organizationId
+    // column; its tenant boundary is the tenant-scoped parent Role.
+    const role = await this.prisma.role.findFirst({
+      where: { id: user.roleId, organizationId: user.orgId },
+      select: { id: true },
+    });
+    if (!role) return false;
+
     const rolePermissions = await this.prisma.rolePermission.findMany({
-      where: { roleId: user.roleId },
+      where: { roleId: role.id },
       select: { permissionKey: true },
     });
 
-    const userPermissions = rolePermissions.map((rp) => rp.permissionKey);
-
-    return requiredPermissions.every((permission) => userPermissions.includes(permission));
+    const userPermissions = new Set(rolePermissions.map((permission) => permission.permissionKey));
+    return requiredPermissions.every((permission) => userPermissions.has(permission));
   }
 }
