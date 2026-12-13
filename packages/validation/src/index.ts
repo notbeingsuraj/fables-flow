@@ -26,3 +26,5 @@ export * from './products';
 export * from './inventory';
 
 export * from './sales-orders';
+
+export * from './payments';
