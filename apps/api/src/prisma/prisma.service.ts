@@ -52,6 +52,8 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
           'FinancialSequence',
           'PaymentReceipt',
           'ReceiptAllocation',
+          'CreditNote',
+          'CreditNoteLine',
         ];
 
         if (tenantId && params.model && tenantEntities.includes(params.model)) {
