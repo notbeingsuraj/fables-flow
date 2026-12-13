@@ -30,7 +30,7 @@ export class InventoryController {
   listMovements(
     @CurrentUser('orgId') organizationId: string,
     @Query() query: Record<string, string>,
-  ) {
+  ): Promise<unknown> {
     return this.inventoryService.listMovements(organizationId, inventoryQuerySchema.parse(query));
   }
 
@@ -41,7 +41,7 @@ export class InventoryController {
     @CurrentUser('orgId') organizationId: string,
     @CurrentUser('sub') actorId: string,
     @Body() body: unknown,
-  ) {
+  ): Promise<unknown> {
     return this.inventoryService.createMovement(
       organizationId,
       actorId,
