@@ -1,0 +1,102 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Prisma } from '@fables-flow/database';
+import { SalesOrdersService } from './sales-orders.service';
+import type { PrismaService } from '../../prisma/prisma.service';
+
+describe('SalesOrdersService', () => {
+  const product = {
+    id: 'product-a',
+    organizationId: 'org-a',
+    sku: 'SKU-001',
+    name: 'Sample Product',
+    hsnCode: '1001',
+    unit: 'PCS',
+    gstRate: new Prisma.Decimal('18'),
+    sellingPrice: new Prisma.Decimal('100'),
+    deletedAt: null,
+    isActive: true,
+  };
+
+  const orderResult = {
+    id: 'order-a',
+    organizationId: 'org-a',
+    orderNumber: 'SO-TEST',
+    lines: [],
+  };
+
+  const tx = {
+    idempotencyRecord: {
+      findUnique: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+    },
+    retailer: { findFirst: vi.fn() },
+    warehouse: { findFirst: vi.fn() },
+    product: { findMany: vi.fn() },
+    salesOrder: { create: vi.fn() },
+    auditLog: { create: vi.fn() },
+  };
+
+  const prisma = {
+    $transaction: vi.fn(async (callback: (transaction: typeof tx) => Promise<unknown>) => callback(tx)),
+  };
+
+  let service: SalesOrdersService;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    tx.idempotencyRecord.findUnique.mockResolvedValue(null);
+    tx.idempotencyRecord.create.mockResolvedValue({ id: 'idem-a' });
+    tx.idempotencyRecord.update.mockResolvedValue({ id: 'idem-a' });
+    tx.retailer.findFirst.mockResolvedValue({ id: 'retailer-a' });
+    tx.warehouse.findFirst.mockResolvedValue({ id: 'warehouse-a' });
+    tx.product.findMany.mockResolvedValue([product]);
+    tx.salesOrder.create.mockImplementation(({ data }: { data: Record<string, any> }) => ({
+      ...data,
+      id: 'order-a',
+      lines: data.lines.create,
+    }));
+    tx.auditLog.create.mockResolvedValue({ id: 'audit-a' });
+    service = new SalesOrdersService(prisma as unknown as PrismaService);
+  });
+
+  it('creates a tenant-scoped draft with decimal-safe intra-state GST snapshots', async () => {
+    const result = await service.createDraft('org-a', 'user-a', 'create-order-0001', {
+      retailerId: 'retailer-a',
+      warehouseId: 'warehouse-a',
+      taxMode: 'INTRA_STATE',
+      lines: [{
+        productId: 'product-a',
+        quantity: '2',
+        unitPrice: '100.00',
+        discountAmount: '10.00',
+      }],
+    }) as { organizationId: string; lines: Array<Record<string, unknown>> };
+
+    const createCall = tx.salesOrder.create.mock.calls[0]?.[0] as {
+      data: Record<string, any>;
+    };
+    const line = createCall.data.lines.create[0];
+    expect(createCall.data.organizationId).toBe('org-a');
+    expect(line.skuSnapshot).toBe('SKU-001');
+    expect(line.taxableValue.toFixed(2)).toBe('190.00');
+    expect(line.cgstAmount.toFixed(2)).toBe('17.10');
+    expect(line.sgstAmount.toFixed(2)).toBe('17.10');
+    expect(line.igstAmount.toFixed(2)).toBe('0.00');
+    expect(createCall.data.grandTotal.toFixed(2)).toBe('224.20');
+    expect(result.organizationId).toBe('org-a');
+    expect(tx.idempotencyRecord.create).toHaveBeenCalledOnce();
+    expect(tx.idempotencyRecord.update).toHaveBeenCalledOnce();
+  });
+
+  it('rejects a retailer outside the authenticated organization', async () => {
+    tx.retailer.findFirst.mockResolvedValue(null);
+    await expect(service.createDraft('org-a', 'user-a', 'create-order-0002', {
+      retailerId: 'retailer-from-org-b',
+      warehouseId: 'warehouse-a',
+      taxMode: 'INTER_STATE',
+      lines: [{ productId: 'product-a', quantity: '1' }],
+    })).rejects.toThrow('Retailer not found or inactive');
+    expect(tx.salesOrder.create).not.toHaveBeenCalled();
+  });
+});
