@@ -40,7 +40,8 @@ All routes are under `/api/v1`.
 - Retailer/product queries explicitly scope by organization.
 - Prisma tenant middleware no longer rewrites single-record update/delete operations into bulk operations. It preserves the operation and adds the tenant predicate.
 - The permission join table is not filtered by a nonexistent organizationId; the guard first verifies that the role belongs to the authenticated organization.
-- Refresh tokens are rotated using a compare-and-swap update. Reuse of an old, correctly signed token revokes active sessions.
+- Login requires an organization slug, removing ambiguous global email lookup where the same email exists in multiple tenants.
+- Refresh tokens rotate using a compare-and-swap update. Reuse of an old, correctly signed token revokes active sessions.
 - Login now requires an organization slug, eliminating ambiguous global email lookup where the same email exists in multiple tenants.
 - Monetary and quantity inputs are represented as decimal strings at the API boundary.
 - Stock adjustment/return writes lock the product row and run at serializable isolation; outbound manual movements are rejected if they would create negative stock.
@@ -50,11 +51,12 @@ All routes are under `/api/v1`.
 
 1. **No migration history exists in the inspected Prisma directory.** Do not run `prisma migrate deploy` against production yet. The current schema changes require a reviewed baseline/migration strategy. `db push` is suitable only for disposable development databases until migrations are established.
 2. **Frontend pages for Retailers and Products are still placeholders.** No authenticated API client/login flow has been wired to these endpoints yet.
-3. **Permissions must be assigned to the appropriate organization roles:** `retailers.manage`, `products.manage`, `inventory.read`, `inventory.manage`.
-4. **No sales orders, reservations, invoices, payments or receivables exist yet.** Those must be implemented as transactional financial workflows before a paid distributor pilot.
-5. **Stock movement idempotency is not yet implemented.** Clients must not blindly retry a stock movement POST after a timeout until idempotency keys are added.
-6. **Transfers are represented in the enum but no transfer workflow is exposed.** Do not create transfer movements independently; implement paired, atomic warehouse transfers first.
-7. **Build, lint, typecheck, Prisma validation/generation and tests must pass before merge.** GitHub Actions is configured to run these checks on this PR; a queued or running check is not a passing check.
+3. **Login clients must now submit `organizationSlug`** alongside email and password; update any external client using the old login contract.
+4. **Permissions must be assigned to the appropriate organization roles:** `retailers.manage`, `products.manage`, `inventory.read`, `inventory.manage`.
+5. **No sales orders, reservations, invoices, payments or receivables exist yet.** Those must be implemented as transactional financial workflows before a paid distributor pilot.
+6. **Stock movement idempotency is not yet implemented.** Clients must not blindly retry a stock movement POST after a timeout until idempotency keys are added.
+7. **Transfers are represented in the enum but no transfer workflow is exposed.** Do not create transfer movements independently; implement paired, atomic warehouse transfers first.
+8. **Build, lint, typecheck, Prisma validation/generation and tests must pass before merge.** GitHub Actions is configured to run these checks on this PR; a queued or running check is not a passing check.
 
 ## Local verification
 
