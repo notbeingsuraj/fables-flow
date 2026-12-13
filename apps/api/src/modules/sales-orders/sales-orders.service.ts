@@ -162,10 +162,16 @@ export class SalesOrdersService {
           taxTotal,
           grandTotal,
           createdBy: actorId,
-          lines: { create: lineData },
         },
+      });
+      await tx.salesOrderLine.createMany({
+        data: lineData.map((line) => ({ ...line, orderId: order.id })),
+      });
+      const createdOrder = await tx.salesOrder.findFirst({
+        where: { id: order.id, organizationId },
         include: { lines: true },
       });
+      if (!createdOrder) throw new NotFoundException('Created sales order could not be reloaded');
       await tx.auditLog.create({
         data: {
           organizationId,
@@ -182,7 +188,7 @@ export class SalesOrdersService {
           },
         },
       });
-      return order;
+      return createdOrder;
     });
   }
 
