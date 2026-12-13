@@ -446,37 +446,49 @@ export class SalesOrdersService {
     const uniqueWhere = {
       organizationId_actorId_operation_key: { organizationId, actorId, operation, key },
     };
-    try {
-      return await this.prisma.$transaction(async (tx) => {
-        const existing = await tx.idempotencyRecord.findUnique({ where: uniqueWhere });
-        if (existing) {
-          if (existing.requestHash !== requestHash) {
+    // Serializable transactions can abort under legitimate concurrent writes (P2034).
+    // Retry the whole unit of work so stock checks and reservations are recalculated
+    // against the latest committed state rather than asking clients to guess whether
+    // an operation partially succeeded.
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        return await this.prisma.$transaction(async (tx) => {
+          const existing = await tx.idempotencyRecord.findUnique({ where: uniqueWhere });
+          if (existing) {
+            if (existing.requestHash !== requestHash) {
+              throw new ConflictException('Idempotency key was already used with a different request');
+            }
+            if (existing.response) return existing.response as unknown as T;
+            throw new ConflictException('The original request has no stored response; use a new idempotency key');
+          }
+          const record = await tx.idempotencyRecord.create({
+            data: { organizationId, actorId, operation, key, requestHash },
+          });
+          const result = await work(tx);
+          await tx.idempotencyRecord.update({
+            where: { id: record.id },
+            data: { response: JSON.parse(JSON.stringify(result)) as Prisma.InputJsonValue },
+          });
+          return result;
+        }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+      } catch (error) {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') {
+          if (attempt < 2) continue;
+          throw new ConflictException('Concurrent updates prevented this operation. Retry with the same idempotency key.');
+        }
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+          const existing = await this.prisma.idempotencyRecord.findUnique({ where: uniqueWhere });
+          if (existing?.requestHash === requestHash && existing.response) {
+            return existing.response as unknown as T;
+          }
+          if (existing && existing.requestHash !== requestHash) {
             throw new ConflictException('Idempotency key was already used with a different request');
           }
-          if (existing.response) return existing.response as unknown as T;
-          throw new ConflictException('The original request has no stored response; use a new idempotency key');
         }
-        const record = await tx.idempotencyRecord.create({
-          data: { organizationId, actorId, operation, key, requestHash },
-        });
-        const result = await work(tx);
-        await tx.idempotencyRecord.update({
-          where: { id: record.id },
-          data: { response: JSON.parse(JSON.stringify(result)) as Prisma.InputJsonValue },
-        });
-        return result;
-      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
-    } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-        const existing = await this.prisma.idempotencyRecord.findUnique({ where: uniqueWhere });
-        if (existing?.requestHash === requestHash && existing.response) {
-          return existing.response as unknown as T;
-        }
-        if (existing && existing.requestHash !== requestHash) {
-          throw new ConflictException('Idempotency key was already used with a different request');
-        }
+        throw error;
       }
-      throw error;
     }
+    throw new ConflictException('Unable to complete the operation after concurrent updates');
+
   }
 }
