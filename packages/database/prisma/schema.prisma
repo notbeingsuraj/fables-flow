@@ -44,6 +44,7 @@ model Organization {
   stockMovements   StockMovement[]
   salesOrders      SalesOrder[]
   stockReservations StockReservation[]
+  idempotencyRecords IdempotencyRecord[]
 
   createdAt        DateTime             @default(now()) @map("created_at")
   updatedAt        DateTime             @updatedAt @map("updated_at")
@@ -410,4 +411,21 @@ model StockReservation {
   @@index([organizationId, productId, warehouseId])
   @@index([organizationId, orderId])
   @@map("stock_reservations")
+}
+
+
+model IdempotencyRecord {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  actorId        String       @map("actor_id") @db.Uuid
+  operation      String       @db.VarChar(100)
+  key            String       @db.VarChar(255)
+  requestHash    String       @map("request_hash") @db.VarChar(64)
+  response       Json?
+  createdAt      DateTime     @default(now()) @map("created_at")
+
+  @@unique([organizationId, actorId, operation, key])
+  @@index([organizationId, createdAt])
+  @@map("idempotency_records")
 }
