@@ -24,3 +24,5 @@ export * from './retailers';
 export * from './products';
 
 export * from './inventory';
+
+export * from './sales-orders';
