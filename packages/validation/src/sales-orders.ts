@@ -51,4 +51,5 @@ export const salesOrderQuerySchema = z.object({
 });
 
 export type CreateSalesOrderInput = z.infer<typeof createSalesOrderSchema>;
-export type FulfilSalesOrderInput = z.infer<typeof fulfilSalesOrderSchema>;\nexport type SalesOrderQuery = z.infer<typeof salesOrderQuerySchema>;
+export type FulfilSalesOrderInput = z.infer<typeof fulfilSalesOrderSchema>;
+export type SalesOrderQuery = z.infer<typeof salesOrderQuerySchema>;
