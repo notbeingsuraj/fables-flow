@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
-import type { UpdateOrgSettingsInput } from '@fables-flow/validation';
+import type { UpdateOrgSettingsInput, UpdateOrganizationTaxProfileInput } from '@fables-flow/validation';
 import { tenantStorage } from '../../core/context/tenant.context';
 
 @Injectable()
@@ -22,6 +22,21 @@ export class OrganizationsService {
 
     if (!org) throw new NotFoundException('Organization not found');
     return org;
+  }
+
+  async updateTaxProfile(input: UpdateOrganizationTaxProfileInput): Promise<unknown> {
+    const store = tenantStorage.getStore();
+    const id = store?.organizationId;
+    if (!id) throw new NotFoundException('Organization context not found');
+    return this.prisma.organization.update({
+      where: { id },
+      data: {
+        legalName: input.legalName,
+        gstin: input.gstin,
+        gstStateCode: input.gstStateCode,
+        registeredAddress: input.registeredAddress,
+      },
+    });
   }
 
   async updateSettings(input: UpdateOrgSettingsInput): Promise<unknown> {
