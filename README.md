@@ -28,10 +28,12 @@ Fables Flow is a production-grade SaaS platform built for Indian distributors an
    ```bash
    docker-compose -f docker/docker-compose.yml up -d
    ```
-3. Copy environment variables:
+3. Copy environment variables and generate a strong JWT secret:
    ```bash
    cp .env.example .env
+   openssl rand -base64 48
    ```
+   Set the generated value as `JWT_SECRET` in `.env` and in every deployment environment. The API refuses to start without a secret of at least 32 characters.
 4. Generate Prisma client and run migrations (once DB is up):
    ```bash
    pnpm db:generate
