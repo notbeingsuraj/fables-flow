@@ -1,0 +1,389 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { createHash, randomUUID } from 'crypto';
+import { Prisma } from '@fables-flow/database';
+import type {
+  CreateSalesOrderInput,
+  SalesOrderQuery,
+} from '@fables-flow/validation';
+import { PrismaService } from '../../prisma/prisma.service';
+
+const INBOUND_MOVEMENTS = new Set([
+  'OPENING',
+  'PURCHASE_RECEIPT',
+  'CUSTOMER_RETURN',
+  'ADJUSTMENT_IN',
+  'TRANSFER_IN',
+]);
+
+type Tx = Prisma.TransactionClient;
+
+@Injectable()
+export class SalesOrdersService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async findAll(organizationId: string, query: SalesOrderQuery): Promise<unknown> {
+    const where: Prisma.SalesOrderWhereInput = {
+      organizationId,
+      ...(query.status ? { status: query.status } : {}),
+      ...(query.retailerId ? { retailerId: query.retailerId } : {}),
+    };
+    const [data, totalCount] = await Promise.all([
+      this.prisma.salesOrder.findMany({
+        where,
+        include: {
+          retailer: { select: { id: true, name: true, gstin: true } },
+          warehouse: { select: { id: true, name: true, code: true } },
+          _count: { select: { lines: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+        skip: (query.page - 1) * query.limit,
+        take: query.limit,
+      }),
+      this.prisma.salesOrder.count({ where }),
+    ]);
+    return {
+      data,
+      meta: {
+        totalCount,
+        page: query.page,
+        limit: query.limit,
+        totalPages: Math.ceil(totalCount / query.limit),
+      },
+    };
+  }
+
+  async findOne(organizationId: string, id: string): Promise<unknown> {
+    const order = await this.prisma.salesOrder.findFirst({
+      where: { id, organizationId },
+      include: {
+        retailer: true,
+        warehouse: true,
+        lines: true,
+        reservations: true,
+      },
+    });
+    if (!order) throw new NotFoundException('Sales order not found');
+    return order;
+  }
+
+  async createDraft(
+    organizationId: string,
+    actorId: string,
+    key: string,
+    input: CreateSalesOrderInput,
+  ): Promise<unknown> {
+    return this.runIdempotent(organizationId, actorId, 'sales-order.create', key, input, async (tx) => {
+      const [retailer, warehouse] = await Promise.all([
+        tx.retailer.findFirst({
+          where: { id: input.retailerId, organizationId, deletedAt: null, status: 'ACTIVE' },
+          select: { id: true },
+        }),
+        tx.warehouse.findFirst({
+          where: { id: input.warehouseId, organizationId, isActive: true },
+          select: { id: true },
+        }),
+      ]);
+      if (!retailer) throw new NotFoundException('Retailer not found or inactive');
+      if (!warehouse) throw new NotFoundException('Warehouse not found or inactive');
+
+      const productIds = [...new Set(input.lines.map((line) => line.productId))];
+      const products = await tx.product.findMany({
+        where: { organizationId, id: { in: productIds }, deletedAt: null, isActive: true },
+      });
+      const productById = new Map(products.map((product) => [product.id, product]));
+      if (productById.size !== productIds.length) {
+        throw new BadRequestException('One or more products do not exist in this organization or are inactive');
+      }
+
+      let subtotal = new Prisma.Decimal(0);
+      let discountTotal = new Prisma.Decimal(0);
+      let taxTotal = new Prisma.Decimal(0);
+      const lineData = input.lines.map((line) => {
+        const product = productById.get(line.productId);
+        if (!product) throw new BadRequestException('Invalid product in order line');
+        const unitPrice = new Prisma.Decimal(line.unitPrice ?? product.sellingPrice.toString());
+        const quantity = new Prisma.Decimal(line.quantity);
+        const gross = unitPrice.mul(quantity).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+        const discount = new Prisma.Decimal(line.discountAmount ?? '0');
+        if (discount.greaterThan(gross)) {
+          throw new BadRequestException(`Discount cannot exceed line value for SKU ${product.sku}`);
+        }
+        const taxable = gross.minus(discount).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+        const totalTax = taxable.mul(product.gstRate).div(100).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+        let cgst = new Prisma.Decimal(0);
+        let sgst = new Prisma.Decimal(0);
+        let igst = new Prisma.Decimal(0);
+        if (input.taxMode === 'INTRA_STATE') {
+          cgst = totalTax.div(2).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+          sgst = totalTax.minus(cgst);
+        } else {
+          igst = totalTax;
+        }
+        const lineTotal = taxable.plus(totalTax);
+        subtotal = subtotal.plus(gross);
+        discountTotal = discountTotal.plus(discount);
+        taxTotal = taxTotal.plus(totalTax);
+        return {
+          organizationId,
+          productId: product.id,
+          skuSnapshot: product.sku,
+          productNameSnapshot: product.name,
+          hsnCodeSnapshot: product.hsnCode,
+          unitSnapshot: product.unit,
+          gstRateSnapshot: product.gstRate,
+          unitPrice,
+          quantity,
+          discountAmount: discount,
+          taxableValue: taxable,
+          cgstAmount: cgst,
+          sgstAmount: sgst,
+          igstAmount: igst,
+          lineTotal,
+        };
+      });
+      const grandTotal = subtotal.minus(discountTotal).plus(taxTotal);
+      const order = await tx.salesOrder.create({
+        data: {
+          organizationId,
+          orderNumber: `SO-${Date.now()}-${randomUUID().slice(0, 8).toUpperCase()}`,
+          retailerId: input.retailerId,
+          warehouseId: input.warehouseId,
+          taxMode: input.taxMode,
+          orderDate: input.orderDate,
+          expectedDeliveryAt: input.expectedDeliveryAt,
+          notes: input.notes,
+          subtotal,
+          discountTotal,
+          taxTotal,
+          grandTotal,
+          createdBy: actorId,
+          lines: { create: lineData },
+        },
+        include: { lines: true },
+      });
+      await tx.auditLog.create({
+        data: {
+          organizationId,
+          actorId,
+          entityName: 'SalesOrder',
+          entityId: order.id,
+          action: 'CREATE_DRAFT',
+          newValues: {
+            orderNumber: order.orderNumber,
+            retailerId: order.retailerId,
+            warehouseId: order.warehouseId,
+            lineCount: order.lines.length,
+            grandTotal: grandTotal.toFixed(2),
+          },
+        },
+      });
+      return order;
+    });
+  }
+
+  async confirm(
+    organizationId: string,
+    actorId: string,
+    id: string,
+    key: string,
+  ): Promise<unknown> {
+    return this.runIdempotent(organizationId, actorId, 'sales-order.confirm', key, { id }, async (tx) => {
+      const order = await tx.salesOrder.findFirst({
+        where: { id, organizationId },
+        include: { lines: true },
+      });
+      if (!order) throw new NotFoundException('Sales order not found');
+      if (order.status !== 'DRAFT') throw new ConflictException('Only draft orders can be confirmed');
+
+      // Lock product rows in deterministic order so competing confirmations serialize.
+      const productIds = [...new Set(order.lines.map((line) => line.productId))].sort();
+      for (const productId of productIds) {
+        await tx.$queryRaw`SELECT id FROM products WHERE id = ${productId}::uuid AND organization_id = ${organizationId}::uuid FOR UPDATE`;
+      }
+
+      for (const line of order.lines) {
+        const movementGroups = await tx.stockMovement.groupBy({
+          by: ['movementType'],
+          where: {
+            organizationId,
+            productId: line.productId,
+            warehouseId: order.warehouseId,
+          },
+          _sum: { quantity: true },
+        });
+        let onHand = new Prisma.Decimal(0);
+        for (const movement of movementGroups) {
+          const quantity = movement._sum.quantity ?? new Prisma.Decimal(0);
+          onHand = INBOUND_MOVEMENTS.has(movement.movementType)
+            ? onHand.plus(quantity)
+            : onHand.minus(quantity);
+        }
+
+        const reservations = await tx.stockReservation.findMany({
+          where: {
+            organizationId,
+            productId: line.productId,
+            warehouseId: order.warehouseId,
+            order: { status: { in: ['CONFIRMED', 'PARTIALLY_FULFILLED'] } },
+          },
+          select: { quantity: true, fulfilledQty: true, releasedQty: true },
+        });
+        const reserved = reservations.reduce(
+          (total, reservation) => total.plus(
+            reservation.quantity.minus(reservation.fulfilledQty).minus(reservation.releasedQty),
+          ),
+          new Prisma.Decimal(0),
+        );
+        const available = onHand.minus(reserved);
+        if (available.lessThan(line.quantity)) {
+          throw new ConflictException(
+            `Insufficient available stock for SKU ${line.skuSnapshot}. Available: ${available.toFixed(3)}`,
+          );
+        }
+      }
+
+      for (const line of order.lines) {
+        await tx.stockReservation.create({
+          data: {
+            organizationId,
+            orderId: order.id,
+            orderLineId: line.id,
+            productId: line.productId,
+            warehouseId: order.warehouseId,
+            quantity: line.quantity,
+          },
+        });
+      }
+      const updated = await tx.salesOrder.update({
+        where: { id: order.id },
+        data: { status: 'CONFIRMED', confirmedAt: new Date() },
+        include: { lines: true, reservations: true },
+      });
+      await tx.auditLog.create({
+        data: {
+          organizationId,
+          actorId,
+          entityName: 'SalesOrder',
+          entityId: order.id,
+          action: 'CONFIRM',
+          newValues: { status: 'CONFIRMED', reservationCount: updated.reservations.length },
+        },
+      });
+      return updated;
+    });
+  }
+
+  async cancel(
+    organizationId: string,
+    actorId: string,
+    id: string,
+    key: string,
+  ): Promise<unknown> {
+    return this.runIdempotent(organizationId, actorId, 'sales-order.cancel', key, { id }, async (tx) => {
+      const order = await tx.salesOrder.findFirst({
+        where: { id, organizationId },
+        include: { reservations: true },
+      });
+      if (!order) throw new NotFoundException('Sales order not found');
+      if (order.status === 'CANCELLED') return order;
+      if (order.status === 'FULFILLED') {
+        throw new ConflictException('Fulfilled orders cannot be cancelled; use a return and credit note');
+      }
+      if (order.status === 'DRAFT') {
+        const updatedDraft = await tx.salesOrder.update({
+          where: { id: order.id },
+          data: { status: 'CANCELLED', cancelledAt: new Date() },
+        });
+        await tx.auditLog.create({
+          data: {
+            organizationId,
+            actorId,
+            entityName: 'SalesOrder',
+            entityId: order.id,
+            action: 'CANCEL',
+            newValues: { status: 'CANCELLED' },
+          },
+        });
+        return updatedDraft;
+      }
+
+      for (const reservation of order.reservations) {
+        const remaining = reservation.quantity.minus(reservation.fulfilledQty);
+        await tx.stockReservation.update({
+          where: { id: reservation.id },
+          data: { releasedQty: remaining },
+        });
+      }
+      const updated = await tx.salesOrder.update({
+        where: { id: order.id },
+        data: { status: 'CANCELLED', cancelledAt: new Date() },
+        include: { reservations: true },
+      });
+      await tx.auditLog.create({
+        data: {
+          organizationId,
+          actorId,
+          entityName: 'SalesOrder',
+          entityId: order.id,
+          action: 'CANCEL',
+          newValues: { status: 'CANCELLED', releasedReservations: order.reservations.length },
+        },
+      });
+      return updated;
+    });
+  }
+
+  private async runIdempotent<T>(
+    organizationId: string,
+    actorId: string,
+    operation: string,
+    key: string,
+    payload: unknown,
+    work: (tx: Tx) => Promise<T>,
+  ): Promise<T> {
+    if (!key || key.length < 8 || key.length > 255) {
+      throw new BadRequestException('Idempotency-Key header must contain 8 to 255 characters');
+    }
+    const requestHash = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+    const uniqueWhere = {
+      organizationId_actorId_operation_key: { organizationId, actorId, operation, key },
+    };
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const existing = await tx.idempotencyRecord.findUnique({ where: uniqueWhere });
+        if (existing) {
+          if (existing.requestHash !== requestHash) {
+            throw new ConflictException('Idempotency key was already used with a different request');
+          }
+          if (existing.response) return existing.response as T;
+          throw new ConflictException('The original request has no stored response; use a new idempotency key');
+        }
+        const record = await tx.idempotencyRecord.create({
+          data: { organizationId, actorId, operation, key, requestHash },
+        });
+        const result = await work(tx);
+        await tx.idempotencyRecord.update({
+          where: { id: record.id },
+          data: { response: result as Prisma.InputJsonValue },
+        });
+        return result;
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        const existing = await this.prisma.idempotencyRecord.findUnique({ where: uniqueWhere });
+        if (existing?.requestHash === requestHash && existing.response) {
+          return existing.response as T;
+        }
+        if (existing && existing.requestHash !== requestHash) {
+          throw new ConflictException('Idempotency key was already used with a different request');
+        }
+      }
+      throw error;
+    }
+  }
+}
