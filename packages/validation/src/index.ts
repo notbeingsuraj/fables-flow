@@ -28,3 +28,4 @@ export * from './inventory';
 export * from './sales-orders';
 
 export * from './payments';
+export * from './credit-notes';
