@@ -26,10 +26,11 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         organizationId: payload.orgId,
         deletedAt: null,
       },
+      include: { organization: true },
     });
 
-    if (!user) {
-      throw new UnauthorizedException('User not found or deactivated');
+    if (!user || user.organization.status !== 'ACTIVE') {
+      throw new UnauthorizedException('User not found or organization inactive');
     }
 
     if (user.lockedAt) {
