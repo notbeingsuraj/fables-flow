@@ -53,6 +53,7 @@ export class RetailersService {
           phone: input.phone || null,
           email: input.email || null,
           gstin: input.gstin || null,
+          placeOfSupplyStateCode: input.placeOfSupplyStateCode || null,
           billingAddress: input.billingAddress as Prisma.InputJsonValue | undefined,
           shippingAddress: input.shippingAddress as Prisma.InputJsonValue | undefined,
           creditLimit: input.creditLimit,
@@ -77,6 +78,7 @@ export class RetailersService {
       ...(input.phone !== undefined ? { phone: input.phone || null } : {}),
       ...(input.email !== undefined ? { email: input.email || null } : {}),
       ...(input.gstin !== undefined ? { gstin: input.gstin || null } : {}),
+      ...(input.placeOfSupplyStateCode !== undefined ? { placeOfSupplyStateCode: input.placeOfSupplyStateCode || null } : {}),
       ...(input.billingAddress !== undefined
         ? { billingAddress: input.billingAddress as Prisma.InputJsonValue }
         : {}),
