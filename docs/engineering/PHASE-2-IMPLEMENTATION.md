@@ -34,7 +34,13 @@ All routes are under `/api/v1`.
 | PATCH | `/warehouses/:id` | `inventory.manage` | Update warehouse |
 | GET | `/inventory/on-hand` | `inventory.read` | Calculate stock from ledger |
 | GET | `/inventory/movements` | `inventory.read` | Read latest ledger movements |
-| POST | `/inventory/movements` | `inventory.manage` | Record opening/receipt/return/adjustment |\n| GET | `/sales-orders` | `sales-orders.read` | Paginated order list |\n| GET | `/sales-orders/:id` | `sales-orders.read` | Order details and reservations |\n| POST | `/sales-orders` | `sales-orders.manage` | Idempotent draft creation |\n| POST | `/sales-orders/:id/confirm` | `sales-orders.manage` | Atomically reserve stock and confirm |\n| POST | `/sales-orders/:id/fulfil` | `sales-orders.manage` | Partial or complete stock dispatch |\n| POST | `/sales-orders/:id/cancel` | `sales-orders.manage` | Cancel and release unfulfilled reservation |
+| POST | `/inventory/movements` | `inventory.manage` | Record opening/receipt/return/adjustment |
+| GET | `/sales-orders` | `sales-orders.read` | Paginated order list |
+| GET | `/sales-orders/:id` | `sales-orders.read` | Order details and reservations |
+| POST | `/sales-orders` | `sales-orders.manage` | Idempotent draft creation |
+| POST | `/sales-orders/:id/confirm` | `sales-orders.manage` | Atomically reserve stock and confirm |
+| POST | `/sales-orders/:id/fulfil` | `sales-orders.manage` | Partial or complete stock dispatch |
+| POST | `/sales-orders/:id/cancel` | `sales-orders.manage` | Cancel and release unfulfilled reservation |
 
 ### Security and correctness
 - Tenant IDs are sourced from the verified JWT payload, not request bodies.
@@ -55,7 +61,7 @@ All routes are under `/api/v1`.
 1. **No migration history exists in the inspected Prisma directory.** Do not run `prisma migrate deploy` against production yet. The current schema changes require a reviewed baseline/migration strategy. `db push` is suitable only for disposable development databases until migrations are established.
 2. **Frontend pages for Retailers and Products are still placeholders.** No authenticated API client/login flow has been wired to these endpoints yet.
 3. **Login clients must now submit `organizationSlug`** alongside email and password; update any external client using the old login contract.
-4. **Permissions must be assigned to the appropriate organization roles:** `retailers.manage`, `products.manage`, `inventory.read`, `inventory.manage`.
+4. **Permissions must be assigned to the appropriate organization roles:** `retailers.manage`, `products.manage`, `inventory.read`, `inventory.manage`, `sales-orders.read`, `sales-orders.manage`.
 5. **Sales order workflows are partial.** Draft creation, stock reservation on confirmation, partial fulfilment, cancellation and command idempotency are implemented on the PR branch. Invoice issuance, credit notes, payments, allocations, receivables and ageing are not implemented yet. GST tax mode is currently supplied by the caller and is not independently validated against seller/buyer state; these order totals are not tax-invoice authority. See `PHASE-3-ORDER-TO-CASH-PLAN.md` for requirements and release gates.
 6. **Stock movement POST idempotency is not yet implemented.** Sales order create/confirm/fulfil/cancel commands require an `Idempotency-Key` header and persist the response; manual stock movement clients must not blindly retry after a timeout.
 7. **Sales order fulfilment is only a stock dispatch workflow.** There is no pick/pack, delivery tracking, proof of delivery or return workflow yet. Transfers are represented in the enum but no transfer workflow is exposed. Do not create transfer movements independently; implement paired, atomic warehouse transfers first.
