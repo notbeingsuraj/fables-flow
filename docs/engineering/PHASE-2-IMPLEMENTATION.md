@@ -55,6 +55,7 @@ All routes are under `/api/v1`.
 - Monetary and quantity inputs are represented as decimal strings at the API boundary.
 - Stock adjustment/return writes lock the product row and run at serializable isolation; outbound manual movements are rejected if they would create negative stock.
 - Stock ledger writes and their audit log entries share one database transaction.
+- Manual stock movement writes now require an `Idempotency-Key`; the stock movement, audit event and stored response commit atomically. Replays with the same key and payload return the original response; key reuse with a different payload is rejected.
 
 ## Important limitations / next work
 
@@ -63,7 +64,7 @@ All routes are under `/api/v1`.
 3. **Login clients must now submit `organizationSlug`** alongside email and password; update any external client using the old login contract.
 4. **Permissions must be assigned to the appropriate organization roles:** `retailers.manage`, `products.manage`, `inventory.read`, `inventory.manage`, `sales-orders.read`, `sales-orders.manage`.
 5. **Sales order workflows are partial.** Draft creation, stock reservation on confirmation, partial fulfilment, cancellation and command idempotency are implemented on the PR branch. Invoice issuance, credit notes, payments, allocations, receivables and ageing are not implemented yet. GST tax mode is currently supplied by the caller and is not independently validated against seller/buyer state; these order totals are not tax-invoice authority. See `PHASE-3-ORDER-TO-CASH-PLAN.md` for requirements and release gates.
-6. **Stock movement POST idempotency is not yet implemented.** Sales order create/confirm/fulfil/cancel commands require an `Idempotency-Key` header and persist the response; manual stock movement clients must not blindly retry after a timeout.
+6. **Idempotency is required for all stock/order write commands in this phase.** Inventory movement and sales order create/confirm/fulfil/cancel endpoints require an `Idempotency-Key` header. Clients must reuse the same key for retries of the same logical request and must generate a new key for a new request.
 7. **Sales order fulfilment is only a stock dispatch workflow.** There is no pick/pack, delivery tracking, proof of delivery or return workflow yet. Transfers are represented in the enum but no transfer workflow is exposed. Do not create transfer movements independently; implement paired, atomic warehouse transfers first.
 8. **Build, lint, typecheck, Prisma validation/generation and tests must pass before merge.** GitHub Actions is configured to run these checks on this PR; a queued or running check is not a passing check.
 
