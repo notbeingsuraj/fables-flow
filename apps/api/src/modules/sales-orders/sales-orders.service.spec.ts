@@ -94,6 +94,24 @@ describe('SalesOrdersService', () => {
     expect(tx.idempotencyRecord.update).toHaveBeenCalledOnce();
   });
 
+  it('retries a serializable transaction conflict without changing the idempotency key', async () => {
+    const serializationConflict = new Prisma.PrismaClientKnownRequestError(
+      'Transaction failed due to a write conflict or a deadlock. Please retry your transaction',
+      { code: 'P2034', clientVersion: 'test' },
+    );
+    prisma.$transaction.mockRejectedValueOnce(serializationConflict);
+
+    await service.createDraft('org-a', 'user-a', 'create-order-retry-0001', {
+      retailerId: 'retailer-a',
+      warehouseId: 'warehouse-a',
+      taxMode: 'INTER_STATE',
+      lines: [{ productId: 'product-a', quantity: '1' }],
+    });
+
+    expect(prisma.$transaction).toHaveBeenCalledTimes(2);
+    expect(tx.salesOrder.create).toHaveBeenCalledOnce();
+  });
+
   it('rejects a retailer outside the authenticated organization', async () => {
     tx.retailer.findFirst.mockResolvedValue(null);
     await expect(service.createDraft('org-a', 'user-a', 'create-order-0002', {
