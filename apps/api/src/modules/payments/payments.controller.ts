@@ -9,7 +9,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { createPaymentReceiptSchema } from '@fables-flow/validation';
+import { createPaymentReceiptSchema, reversePaymentReceiptSchema } from '@fables-flow/validation';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { RequirePermissions } from '../auth/decorators/permissions.decorator';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -39,6 +39,21 @@ export class PaymentsController {
       key,
       createPaymentReceiptSchema.parse(body),
     );
+  }
+
+  @Post('receipts/:id/reverse')
+  @RequirePermissions('payments.reverse')
+  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  @ApiOperation({ summary: 'Reverse a receipt and unwind its invoice allocations' })
+  reverseReceipt(
+    @CurrentUser('orgId') organizationId: string,
+    @CurrentUser('sub') actorId: string,
+    @Param('id') receiptId: string,
+    @Headers('idempotency-key') key: string,
+    @Body() body: unknown,
+  ): Promise<unknown> {
+    const parsed = reversePaymentReceiptSchema.parse(body);
+    return this.payments.reverseReceipt(organizationId, actorId, receiptId, key, parsed.reason);
   }
 
   @Get('outstanding')
