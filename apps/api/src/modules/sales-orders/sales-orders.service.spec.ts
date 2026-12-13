@@ -24,6 +24,7 @@ describe('SalesOrdersService', () => {
   };
 
   const tx = {
+    $queryRaw: vi.fn(),
     idempotencyRecord: {
       findUnique: vi.fn(),
       create: vi.fn(),
