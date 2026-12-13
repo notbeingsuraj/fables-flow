@@ -52,7 +52,7 @@ export class PaymentsService {
           const invoice = invoiceById.get(allocation.invoiceId);
           if (!invoice) throw new NotFoundException('Invoice not found');
           const amount = new Prisma.Decimal(allocation.amount);
-          const outstanding = invoice.grandTotal.minus(invoice.amountPaid);
+          const outstanding = invoice.grandTotal.minus(invoice.creditNoteTotal).minus(invoice.amountPaid);
           if (outstanding.lessThanOrEqualTo(0)) {
             throw new ConflictException(`Invoice ${invoice.invoiceNumber} is already fully paid`);
           }
@@ -156,25 +156,33 @@ export class PaymentsService {
       where: {
         organizationId,
         status: 'ISSUED',
-        paymentStatus: { in: ['UNPAID', 'PARTIALLY_PAID'] },
         ...(retailerId ? { retailerId } : {}),
       },
       include: { retailer: { select: { id: true, name: true } } },
       orderBy: [{ invoiceDate: 'asc' }, { invoiceNumber: 'asc' }],
     });
-    const data = invoices.map((invoice) => ({
-      ...invoice,
-      outstandingAmount: invoice.grandTotal.minus(invoice.amountPaid).toFixed(2),
-    }));
-    const totalOutstanding = invoices.reduce(
-      (sum, invoice) => sum.plus(invoice.grandTotal.minus(invoice.amountPaid)),
+    const data = invoices.flatMap((invoice) => {
+      const netPayable = invoice.grandTotal.minus(invoice.creditNoteTotal);
+      const outstanding = netPayable.minus(invoice.amountPaid);
+      return outstanding.greaterThan(0)
+        ? [{ ...invoice, netPayable: netPayable.toFixed(2), outstandingAmount: outstanding.toFixed(2) }]
+        : [];
+    });
+    const totalOutstanding = data.reduce(
+      (sum, invoice) => sum.plus(invoice.outstandingAmount),
       new Prisma.Decimal(0),
     );
+    const customerCreditBalance = invoices.reduce((sum, invoice) => {
+      const netPayable = invoice.grandTotal.minus(invoice.creditNoteTotal);
+      const credit = invoice.amountPaid.minus(netPayable);
+      return credit.greaterThan(0) ? sum.plus(credit) : sum;
+    }, new Prisma.Decimal(0));
     return {
       data,
       summary: {
-        invoiceCount: invoices.length,
+        invoiceCount: data.length,
         totalOutstanding: totalOutstanding.toFixed(2),
+        customerCreditBalance: customerCreditBalance.toFixed(2),
         currency: 'INR',
       },
     };
