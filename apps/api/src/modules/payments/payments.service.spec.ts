@@ -32,6 +32,7 @@ describe('PaymentsService', () => {
       status: 'ISSUED',
       grandTotal: new Prisma.Decimal('500.00'),
       amountPaid: new Prisma.Decimal('0.00'),
+      creditNoteTotal: new Prisma.Decimal('0.00'),
     }]);
     tx.financialSequence.upsert.mockResolvedValue({ prefix: 'RCPT', nextNumber: 1 });
     tx.paymentReceipt.create.mockResolvedValue({ id: 'receipt-1', receiptNumber: 'RCPT/26-27/000001' });
