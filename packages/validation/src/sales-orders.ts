@@ -7,6 +7,7 @@ export const createSalesOrderSchema = z.object({
   retailerId: z.string().uuid(),
   warehouseId: z.string().uuid(),
   taxMode: z.enum(['INTRA_STATE', 'INTER_STATE']),
+  placeOfSupplyStateCode: z.string().regex(/^\d{2}$/).optional(),
   orderDate: z.coerce.date().optional(),
   expectedDeliveryAt: z.coerce.date().optional(),
   notes: z.string().trim().max(4000).optional(),
