@@ -31,6 +31,8 @@ Fables Flow enforces role-based access control (RBAC) at the API layer, authoriz
 |                        | `orders.cancel`               |  ✅   |  ✅   |     ❌     |    ✅     |        ❌        |       ❌        |
 | **Invoices**           | `invoices.issue`              |  ✅   |  ✅   |     ✅     |    ❌     |        ❌        |       ❌        |
 |                        | `invoices.read`               |  ✅   |  ✅   |     ✅     |    ❌     |        ❌        |       ❌        |
+| **Payments & Ledgers** | `payments.record`             |  ✅   |  ✅   |     ✅     |    ❌     |        ✅        |       ❌        |
+|                        | `payments.read`               |  ✅   |  ✅   |     ✅     |    ❌     |        ✅        |       ❌        |
 |                        | `invoices.create`             |  ✅   |  ✅   |     ✅     |    ❌     |        ❌        |       ❌        |
 |                        | `invoices.edit`               |  ✅   |  ✅   |     ✅     |    ❌     |        ❌        |       ❌        |
 |                        | `invoices.cancel`             |  ✅   |  ✅   |     ✅     |    ❌     |        ❌        |       ❌        |
