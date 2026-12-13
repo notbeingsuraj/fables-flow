@@ -80,6 +80,7 @@ describe('SalesOrdersService', () => {
       data: Array<Record<string, unknown>>;
     };
     const line = lineCall.data[0];
+    if (!line) throw new Error('Expected a persisted sales order line');
     expect(createCall.data.organizationId).toBe('org-a');
     expect(line.organizationId).toBe('org-a');
     expect(line.skuSnapshot).toBe('SKU-001');
