@@ -90,6 +90,30 @@ describe('InventoryService stock ledger', () => {
     expect(result).toEqual({ id: 'movement-a', quantity: '5.000' });
   });
 
+  it('replays the stored movement response without writing a second ledger entry', async () => {
+    const storedResponse = { id: 'movement-existing', quantity: '5.000' };
+    tx.idempotencyRecord.findUnique.mockResolvedValue({
+      requestHash: (await import('crypto')).createHash('sha256').update(JSON.stringify({
+        productId: 'product-a',
+        warehouseId: 'warehouse-a',
+        movementType: 'OPENING',
+        quantity: '5.000',
+      })).digest('hex'),
+      response: storedResponse,
+    });
+
+    const result = await service.createMovement('org-a', 'user-a', 'stock-movement-0002', {
+      productId: 'product-a',
+      warehouseId: 'warehouse-a',
+      movementType: 'OPENING',
+      quantity: '5.000',
+    });
+
+    expect(result).toEqual(storedResponse);
+    expect(tx.stockMovement.create).not.toHaveBeenCalled();
+    expect(tx.auditLog.create).not.toHaveBeenCalled();
+  });
+
   it('rejects inventory movement requests without a valid idempotency key', async () => {
     await expect(service.createMovement('org-a', 'user-a', 'short', {
       productId: 'product-a',
