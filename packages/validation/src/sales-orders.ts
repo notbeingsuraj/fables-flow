@@ -27,6 +27,22 @@ export const createSalesOrderSchema = z.object({
   }
 });
 
+export const fulfilSalesOrderSchema = z.object({
+  lines: z.array(z.object({
+    orderLineId: z.string().uuid(),
+    quantity: decimalQuantity,
+  }).strict()).min(1).max(200),
+}).strict().superRefine((value, context) => {
+  const ids = value.lines.map((line) => line.orderLineId);
+  if (new Set(ids).size !== ids.length) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['lines'],
+      message: 'A sales order line may appear only once per fulfilment request',
+    });
+  }
+});
+
 export const salesOrderQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(25),
@@ -35,4 +51,4 @@ export const salesOrderQuerySchema = z.object({
 });
 
 export type CreateSalesOrderInput = z.infer<typeof createSalesOrderSchema>;
-export type SalesOrderQuery = z.infer<typeof salesOrderQuerySchema>;
+export type FulfilSalesOrderInput = z.infer<typeof fulfilSalesOrderSchema>;\nexport type SalesOrderQuery = z.infer<typeof salesOrderQuerySchema>;
