@@ -210,6 +210,205 @@ export class InvoicesService {
     );
   }
 
+
+  async createCreditNote(
+    organizationId: string,
+    actorId: string,
+    invoiceId: string,
+    key: string,
+    input: import('@fables-flow/validation').CreateCreditNoteInput,
+  ): Promise<unknown> {
+    return this.runIdempotent(
+      organizationId,
+      actorId,
+      'invoice.credit-note.create',
+      key,
+      { invoiceId, input },
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM invoices WHERE id = ${invoiceId}::uuid AND organization_id = ${organizationId}::uuid FOR UPDATE`;
+        const invoice = await tx.invoice.findFirst({
+          where: { id: invoiceId, organizationId, status: 'ISSUED' },
+          include: { lines: true },
+        });
+        if (!invoice) throw new NotFoundException('Issued invoice not found');
+
+        const requestedIds = input.lines.map((line) => line.invoiceLineId).sort();
+        const lineById = new Map(invoice.lines.map((line) => [line.id, line]));
+        const requested = input.lines.map((item) => {
+          const line = lineById.get(item.invoiceLineId);
+          if (!line) throw new BadRequestException('Credit note line does not belong to this invoice');
+          const quantity = new Prisma.Decimal(item.quantity);
+          const remainingQty = line.quantity.minus(line.creditedQty);
+          if (quantity.greaterThan(remainingQty)) {
+            throw new ConflictException(`Credit quantity exceeds remaining invoice quantity for SKU ${line.skuSnapshot}`);
+          }
+          if (remainingQty.lessThanOrEqualTo(0)) {
+            throw new ConflictException(`Invoice line ${line.skuSnapshot} has already been fully credited`);
+          }
+          const allocate = (total: Prisma.Decimal, credited: Prisma.Decimal) => {
+            const remaining = total.minus(credited);
+            return quantity.equals(remainingQty)
+              ? remaining
+              : remaining.mul(quantity).div(remainingQty).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+          };
+          const discount = allocate(line.discountAmount, line.creditedDiscount);
+          const taxable = allocate(line.taxableValue, line.creditedTaxable);
+          const cgst = allocate(line.cgstAmount, line.creditedCgst);
+          const sgst = allocate(line.sgstAmount, line.creditedSgst);
+          const igst = allocate(line.igstAmount, line.creditedIgst);
+          const lineTotal = taxable.plus(cgst).plus(sgst).plus(igst);
+          const subtotal = line.unitPrice.mul(quantity).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+          return {
+            line,
+            quantity,
+            subtotal,
+            discount,
+            taxable,
+            cgst,
+            sgst,
+            igst,
+            lineTotal,
+          };
+        });
+
+        let subtotal = new Prisma.Decimal(0);
+        let discountTotal = new Prisma.Decimal(0);
+        let taxableTotal = new Prisma.Decimal(0);
+        let cgstTotal = new Prisma.Decimal(0);
+        let sgstTotal = new Prisma.Decimal(0);
+        let igstTotal = new Prisma.Decimal(0);
+        let grandTotal = new Prisma.Decimal(0);
+        const creditLines = requested.map((item) => {
+          subtotal = subtotal.plus(item.subtotal);
+          discountTotal = discountTotal.plus(item.discount);
+          taxableTotal = taxableTotal.plus(item.taxable);
+          cgstTotal = cgstTotal.plus(item.cgst);
+          sgstTotal = sgstTotal.plus(item.sgst);
+          igstTotal = igstTotal.plus(item.igst);
+          grandTotal = grandTotal.plus(item.lineTotal);
+          return {
+            organizationId,
+            invoiceLineId: item.line.id,
+            skuSnapshot: item.line.skuSnapshot,
+            descriptionSnapshot: item.line.descriptionSnapshot,
+            hsnCodeSnapshot: item.line.hsnCodeSnapshot,
+            unitSnapshot: item.line.unitSnapshot,
+            gstRateSnapshot: item.line.gstRateSnapshot,
+            quantity: item.quantity,
+            subtotal: item.subtotal,
+            discountAmount: item.discount,
+            taxableValue: item.taxable,
+            cgstAmount: item.cgst,
+            sgstAmount: item.sgst,
+            igstAmount: item.igst,
+            lineTotal: item.lineTotal,
+          };
+        });
+        if (grandTotal.lessThanOrEqualTo(0)) {
+          throw new BadRequestException('Credit note total must be greater than zero');
+        }
+        const remainingInvoiceValue = invoice.grandTotal.minus(invoice.creditNoteTotal);
+        if (grandTotal.greaterThan(remainingInvoiceValue)) {
+          throw new ConflictException('Credit note exceeds the remaining invoice value');
+        }
+
+        const now = new Date();
+        const financialYear = this.getFinancialYear(now);
+        const sequence = await tx.financialSequence.upsert({
+          where: {
+            organizationId_documentType_financialYear: {
+              organizationId,
+              documentType: 'CREDIT_NOTE',
+              financialYear,
+            },
+          },
+          create: {
+            organizationId,
+            documentType: 'CREDIT_NOTE',
+            financialYear,
+            prefix: 'CN',
+            nextNumber: 1,
+          },
+          update: { nextNumber: { increment: 1 } },
+        });
+        const creditNoteNumber = `${sequence.prefix}/${financialYear.slice(2)}/${String(sequence.nextNumber).padStart(6, '0')}`;
+        if (creditNoteNumber.length > 20) {
+          throw new ConflictException('Configured credit note number exceeds the supported length');
+        }
+
+        const creditNote = await tx.creditNote.create({
+          data: {
+            organizationId,
+            invoiceId,
+            creditNoteNumber,
+            financialYear,
+            reason: input.reason,
+            issueDate: now,
+            subtotal,
+            discountTotal,
+            taxableTotal,
+            cgstTotal,
+            sgstTotal,
+            igstTotal,
+            grandTotal,
+            createdBy: actorId,
+            lines: { createMany: { data: creditLines } },
+          },
+          include: { lines: true },
+        });
+
+        for (const item of requested) {
+          await tx.invoiceLine.update({
+            where: { id: item.line.id },
+            data: {
+              creditedQty: item.line.creditedQty.plus(item.quantity),
+              creditedDiscount: item.line.creditedDiscount.plus(item.discount),
+              creditedTaxable: item.line.creditedTaxable.plus(item.taxable),
+              creditedCgst: item.line.creditedCgst.plus(item.cgst),
+              creditedSgst: item.line.creditedSgst.plus(item.sgst),
+              creditedIgst: item.line.creditedIgst.plus(item.igst),
+              creditedTotal: item.line.creditedTotal.plus(item.lineTotal),
+            },
+          });
+        }
+
+        const nextCreditNoteTotal = invoice.creditNoteTotal.plus(grandTotal);
+        const netPayable = invoice.grandTotal.minus(nextCreditNoteTotal);
+        const paymentStatus = netPayable.lessThanOrEqualTo(0) || invoice.amountPaid.greaterThanOrEqualTo(netPayable)
+          ? 'PAID'
+          : invoice.amountPaid.greaterThan(0)
+            ? 'PARTIALLY_PAID'
+            : 'UNPAID';
+        await tx.invoice.update({
+          where: { id: invoice.id },
+          data: { creditNoteTotal: nextCreditNoteTotal, paymentStatus },
+        });
+        await tx.auditLog.create({
+          data: {
+            organizationId,
+            actorId,
+            entityName: 'CreditNote',
+            entityId: creditNote.id,
+            action: 'ISSUE',
+            newValues: {
+              creditNoteNumber,
+              invoiceId,
+              invoiceNumber: invoice.invoiceNumber,
+              reason: input.reason,
+              grandTotal: grandTotal.toFixed(2),
+              lineCount: creditLines.length,
+              netInvoiceValue: netPayable.toFixed(2),
+              customerCreditBalance: invoice.amountPaid.greaterThan(netPayable)
+                ? invoice.amountPaid.minus(netPayable).toFixed(2)
+                : '0.00',
+            },
+          },
+        });
+        return creditNote;
+      },
+    );
+  }
+
   async findOne(organizationId: string, id: string): Promise<unknown> {
     const invoice = await this.prisma.invoice.findFirst({
       where: { id, organizationId },
