@@ -3,7 +3,14 @@ import { Prisma } from '@fables-flow/database';
 import { SalesOrdersService } from './sales-orders.service';
 import type { PrismaService } from '../../prisma/prisma.service';
 
-type OrderCreateData = {\n  organizationId: string;\n  grandTotal: Prisma.Decimal;\n  lines: { create: Array<Record<string, unknown>> };\n  [key: string]: unknown;\n};\n\ndescribe('SalesOrdersService', () => {
+type OrderCreateData = {
+  organizationId: string;
+  grandTotal: Prisma.Decimal;
+  lines: { create: Array<Record<string, unknown>> };
+  [key: string]: unknown;
+};
+
+describe('SalesOrdersService', () => {
   const product = {
     id: 'product-a',
     organizationId: 'org-a',
@@ -17,12 +24,7 @@ type OrderCreateData = {\n  organizationId: string;\n  grandTotal: Prisma.Decima
     isActive: true,
   };
 
-  const orderResult = {
-    id: 'order-a',
-    organizationId: 'org-a',
-    orderNumber: 'SO-TEST',
-    lines: [],
-  };
+
 
   const tx = {
     idempotencyRecord: {
