@@ -17,11 +17,9 @@ export class TenantMiddleware implements NestMiddleware {
     const token = authHeader.split(' ')[1];
     if (token) {
       try {
-        const payload = this.jwtService.verify<JwtPayload>(token, {
-          secret: process.env['JWT_SECRET'] || 'super-secret-default-key-change-me',
-        });
-
-        // Populate the tenant context
+        // JwtService uses the same explicitly configured secret as AuthModule.
+        // Do not introduce a second secret or a predictable fallback here.
+        const payload = this.jwtService.verify<JwtPayload>(token);
         return tenantStorage.run(
           {
             organizationId: payload.orgId,
@@ -31,7 +29,7 @@ export class TenantMiddleware implements NestMiddleware {
           () => next(),
         );
       } catch {
-        // Invalid token, just proceed without tenant context. AuthGuards will catch it if it's protected.
+        // Protected routes are rejected by JwtAuthGuard. Public routes remain public.
         return tenantStorage.run({ organizationId: '' }, () => next());
       }
     }
