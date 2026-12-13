@@ -501,6 +501,7 @@ model StockReservation {
   quantity       Decimal       @db.Decimal(14, 3)
   fulfilledQty   Decimal       @default(0) @map("fulfilled_qty") @db.Decimal(14, 3)
   invoicedQty    Decimal       @default(0) @map("invoiced_qty") @db.Decimal(14, 3)
+  invoicedDiscount Decimal      @default(0) @map("invoiced_discount") @db.Decimal(14, 2)
   releasedQty    Decimal       @default(0) @map("released_qty") @db.Decimal(14, 3)
   createdAt      DateTime      @default(now()) @map("created_at")
   updatedAt      DateTime      @updatedAt @map("updated_at")
