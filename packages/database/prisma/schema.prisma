@@ -42,6 +42,8 @@ model Organization {
   products         Product[]
   warehouses       Warehouse[]
   stockMovements   StockMovement[]
+  salesOrders      SalesOrder[]
+  stockReservations StockReservation[]
 
   createdAt        DateTime             @default(now()) @map("created_at")
   updatedAt        DateTime             @updatedAt @map("updated_at")
@@ -194,6 +196,14 @@ enum RetailerStatus {
   INACTIVE
 }
 
+enum SalesOrderStatus {
+  DRAFT
+  CONFIRMED
+  PARTIALLY_FULFILLED
+  FULFILLED
+  CANCELLED
+}
+
 enum StockMovementType {
   OPENING
   PURCHASE_RECEIPT
@@ -221,6 +231,7 @@ model Retailer {
   creditDays     Int            @default(0) @map("credit_days")
   openingBalance Decimal        @default(0) @map("opening_balance") @db.Decimal(14, 2)
   status         RetailerStatus @default(ACTIVE)
+  salesOrders    SalesOrder[]
   notes          String?        @db.Text
   createdAt      DateTime       @default(now()) @map("created_at")
   updatedAt      DateTime       @updatedAt @map("updated_at")
@@ -251,6 +262,8 @@ model Product {
   updatedAt      DateTime     @updatedAt @map("updated_at")
   deletedAt      DateTime?    @map("deleted_at")
   stockMovements StockMovement[]
+  salesOrderLines SalesOrderLine[]
+  stockReservations StockReservation[]
 
   @@unique([organizationId, id])
   @@unique([organizationId, sku])
@@ -270,6 +283,8 @@ model Warehouse {
   createdAt      DateTime        @default(now()) @map("created_at")
   updatedAt      DateTime        @updatedAt @map("updated_at")
   stockMovements StockMovement[]
+  salesOrders    SalesOrder[]
+  stockReservations StockReservation[]
 
   @@unique([organizationId, id])
   @@unique([organizationId, code])
@@ -297,4 +312,95 @@ model StockMovement {
   @@index([organizationId, productId, warehouseId, createdAt])
   @@index([organizationId, referenceType, referenceId])
   @@map("stock_movements")
+}
+
+
+// -----------------------------------------------------------------------------
+// Order-to-Cash — Phase 3 foundation
+// Orders are commercial commitments. Reservations are separate from physical
+// stock movements; dispatch will write SALE_DISPATCH ledger entries.
+// -----------------------------------------------------------------------------
+
+model SalesOrder {
+  id                String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId    String           @map("organization_id") @db.Uuid
+  organization      Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  orderNumber       String           @map("order_number") @db.VarChar(50)
+  retailerId        String           @map("retailer_id") @db.Uuid
+  retailer          Retailer         @relation(fields: [organizationId, retailerId], references: [organizationId, id], onDelete: Restrict)
+  warehouseId       String           @map("warehouse_id") @db.Uuid
+  warehouse         Warehouse        @relation(fields: [organizationId, warehouseId], references: [organizationId, id], onDelete: Restrict)
+  status            SalesOrderStatus @default(DRAFT)
+  orderDate         DateTime         @default(now()) @map("order_date")
+  expectedDeliveryAt DateTime?       @map("expected_delivery_at")
+  notes             String?          @db.Text
+  subtotal          Decimal          @default(0) @db.Decimal(14, 2)
+  discountTotal     Decimal          @default(0) @map("discount_total") @db.Decimal(14, 2)
+  taxTotal          Decimal          @default(0) @map("tax_total") @db.Decimal(14, 2)
+  grandTotal        Decimal          @default(0) @map("grand_total") @db.Decimal(14, 2)
+  createdBy         String?          @map("created_by") @db.Uuid
+  confirmedAt       DateTime?        @map("confirmed_at")
+  fulfilledAt       DateTime?        @map("fulfilled_at")
+  cancelledAt       DateTime?        @map("cancelled_at")
+  lines             SalesOrderLine[]
+  reservations      StockReservation[]
+  createdAt         DateTime         @default(now()) @map("created_at")
+  updatedAt         DateTime         @updatedAt @map("updated_at")
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, orderNumber])
+  @@index([organizationId, status, orderDate])
+  @@index([organizationId, retailerId, orderDate])
+  @@map("sales_orders")
+}
+
+model SalesOrderLine {
+  id                String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId    String      @map("organization_id") @db.Uuid
+  orderId           String      @map("order_id") @db.Uuid
+  order             SalesOrder  @relation(fields: [organizationId, orderId], references: [organizationId, id], onDelete: Cascade)
+  productId         String      @map("product_id") @db.Uuid
+  product           Product     @relation(fields: [organizationId, productId], references: [organizationId, id], onDelete: Restrict)
+  skuSnapshot       String      @map("sku_snapshot") @db.VarChar(80)
+  productNameSnapshot String    @map("product_name_snapshot") @db.VarChar(200)
+  hsnCodeSnapshot   String?     @map("hsn_code_snapshot") @db.VarChar(20)
+  unitSnapshot      String      @map("unit_snapshot") @db.VarChar(20)
+  gstRateSnapshot   Decimal     @map("gst_rate_snapshot") @db.Decimal(5, 2)
+  unitPrice         Decimal     @map("unit_price") @db.Decimal(14, 2)
+  quantity          Decimal     @db.Decimal(14, 3)
+  discountAmount    Decimal     @default(0) @map("discount_amount") @db.Decimal(14, 2)
+  taxableValue      Decimal     @map("taxable_value") @db.Decimal(14, 2)
+  cgstAmount        Decimal     @default(0) @map("cgst_amount") @db.Decimal(14, 2)
+  sgstAmount        Decimal     @default(0) @map("sgst_amount") @db.Decimal(14, 2)
+  igstAmount        Decimal     @default(0) @map("igst_amount") @db.Decimal(14, 2)
+  lineTotal         Decimal     @map("line_total") @db.Decimal(14, 2)
+  reservation       StockReservation?
+  createdAt         DateTime    @default(now()) @map("created_at")
+
+  @@unique([organizationId, id])
+  @@index([organizationId, orderId])
+  @@map("sales_order_lines")
+}
+
+model StockReservation {
+  id             String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String        @map("organization_id") @db.Uuid
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  orderId        String        @map("order_id") @db.Uuid
+  order          SalesOrder    @relation(fields: [organizationId, orderId], references: [organizationId, id], onDelete: Cascade)
+  orderLineId    String        @unique @map("order_line_id") @db.Uuid
+  orderLine      SalesOrderLine @relation(fields: [organizationId, orderLineId], references: [organizationId, id], onDelete: Cascade)
+  productId      String        @map("product_id") @db.Uuid
+  product        Product       @relation(fields: [organizationId, productId], references: [organizationId, id], onDelete: Restrict)
+  warehouseId    String        @map("warehouse_id") @db.Uuid
+  warehouse      Warehouse     @relation(fields: [organizationId, warehouseId], references: [organizationId, id], onDelete: Restrict)
+  quantity       Decimal       @db.Decimal(14, 3)
+  fulfilledQty   Decimal       @default(0) @map("fulfilled_qty") @db.Decimal(14, 3)
+  releasedQty    Decimal       @default(0) @map("released_qty") @db.Decimal(14, 3)
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+
+  @@index([organizationId, productId, warehouseId])
+  @@index([organizationId, orderId])
+  @@map("stock_reservations")
 }
