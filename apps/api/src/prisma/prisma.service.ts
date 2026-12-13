@@ -9,6 +9,7 @@ interface PrismaMiddlewareParams {
   args: {
     where?: Record<string, unknown>;
     data?: Record<string, unknown> | Record<string, unknown>[];
+    create?: Record<string, unknown>;
   };
   dataPath: string[];
   runInTransaction: boolean;
@@ -52,28 +53,15 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
             params.action === 'findUnique' ||
             params.action === 'findFirst' ||
             params.action === 'findMany' ||
-            params.action === 'count'
-          ) {
-            // Downgrade findUnique → findFirst because we're adding organizationId
-            // which breaks uniqueness identifiers in the where clause
-            if (params.action === 'findUnique') params.action = 'findFirst';
-
-            args.where = {
-              ...args.where,
-              organizationId: args.where?.['organizationId'] ?? tenantId,
-            };
-          }
-
-          // ── WRITE OPS ─────────────────────────────────────────────────────────────
-          if (
+            params.action === 'count' ||
             params.action === 'update' ||
             params.action === 'updateMany' ||
             params.action === 'delete' ||
-            params.action === 'deleteMany'
+            params.action === 'deleteMany' ||
+            params.action === 'upsert'
           ) {
-            if (params.action === 'update') params.action = 'updateMany';
-            if (params.action === 'delete') params.action = 'deleteMany';
-
+            // Prisma supports additional non-unique filters alongside a unique key.
+            // Preserve single-row update/delete semantics while enforcing tenant scope.
             args.where = {
               ...args.where,
               organizationId: args.where?.['organizationId'] ?? tenantId,
@@ -86,6 +74,10 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
             if (data && data['organizationId'] === undefined) {
               data['organizationId'] = tenantId;
             }
+          }
+
+          if (params.action === 'upsert' && args.create) {
+            args.create.organizationId = args.create.organizationId ?? tenantId;
           }
 
           if (params.action === 'createMany') {
