@@ -1,4 +1,5 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { createHash } from 'crypto';
 import { Prisma } from '@fables-flow/database';
 import type { CreateStockMovementInput, InventoryQuery } from '@fables-flow/validation';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -62,11 +63,67 @@ export class InventoryService {
   async createMovement(
     organizationId: string,
     actorId: string,
+    key: string,
     input: CreateStockMovementInput,
   ): Promise<unknown> {
     if (!organizationId) throw new BadRequestException('Organization context is required');
+    if (!key || key.length < 8 || key.length > 255) {
+      throw new BadRequestException('Idempotency-Key header must contain 8 to 255 characters');
+    }
 
-    return this.prisma.$transaction(async (tx) => {
+    const operation = 'inventory.movement.create';
+    const requestHash = createHash('sha256').update(JSON.stringify(input)).digest('hex');
+    const uniqueWhere = {
+      organizationId_actorId_operation_key: { organizationId, actorId, operation, key },
+    };
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        return await this.prisma.$transaction(async (tx) => {
+          const existing = await tx.idempotencyRecord.findUnique({ where: uniqueWhere });
+          if (existing) {
+            if (existing.requestHash !== requestHash) {
+              throw new ConflictException('Idempotency key was already used with a different request');
+            }
+            if (existing.response) return existing.response;
+            throw new ConflictException('The original request has no stored response; use a new idempotency key');
+          }
+
+          const idempotencyRecord = await tx.idempotencyRecord.create({
+            data: { organizationId, actorId, operation, key, requestHash },
+          });
+          const movement = await this.createMovementInTransaction(tx, organizationId, actorId, input);
+          await tx.idempotencyRecord.update({
+            where: { id: idempotencyRecord.id },
+            data: { response: JSON.parse(JSON.stringify(movement)) },
+          });
+          return movement;
+        }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+      } catch (error) {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') {
+          if (attempt < 2) continue;
+          throw new ConflictException('Concurrent stock updates prevented this operation. Retry with the same idempotency key.');
+        }
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+          const existing = await this.prisma.idempotencyRecord.findUnique({ where: uniqueWhere });
+          if (existing?.requestHash === requestHash && existing.response) return existing.response;
+          if (existing && existing.requestHash !== requestHash) {
+            throw new ConflictException('Idempotency key was already used with a different request');
+          }
+        }
+        throw error;
+      }
+    }
+    throw new ConflictException('Unable to record stock movement after concurrent updates');
+  }
+
+  private async createMovementInTransaction(
+    tx: Prisma.TransactionClient,
+    organizationId: string,
+    actorId: string,
+    input: CreateStockMovementInput,
+  ): Promise<unknown> {
+    return tx.$transaction ? Promise.reject(new Error('Unexpected nested transaction')) : (async () => {
       // Serialize stock changes for the same SKU before checking available quantity.
       // The lock is taken on the tenant-owned product row, then ledger balance is read.
       await tx.$queryRaw`SELECT id FROM products WHERE id = \${input.productId}::uuid AND organization_id = \${organizationId}::uuid FOR UPDATE`;
@@ -133,6 +190,6 @@ export class InventoryService {
         },
       });
       return movement;
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    })();
   }
 }
