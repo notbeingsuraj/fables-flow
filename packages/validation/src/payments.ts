@@ -35,3 +35,9 @@ export const createPaymentReceiptSchema = z.object({
 });
 
 export type CreatePaymentReceiptInput = z.infer<typeof createPaymentReceiptSchema>;
+
+export const reversePaymentReceiptSchema = z.object({
+  reason: z.string().trim().min(5).max(500),
+}).strict();
+
+export type ReversePaymentReceiptInput = z.infer<typeof reversePaymentReceiptSchema>;
