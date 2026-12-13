@@ -1,7 +1,7 @@
 # Phase 2 implementation status — Distributor data foundation
 
 **Branch:** `audit/market-fit-security-foundation`  
-**Status:** In progress; CI and runtime verification pending.
+**Status:** Backend foundation implemented; CI passed on commit `ca5f8b2`. Phase 3 schema foundation is now being added.
 
 ## Implemented in this phase
 
@@ -9,6 +9,7 @@
 - Tenant-scoped Retailer and Product master records.
 - Warehouse records with organization-scoped warehouse codes.
 - Immutable StockMovement ledger with decimal quantity/cost values.
+- Initial SalesOrder, SalesOrderLine, and StockReservation schema for the order-to-cash phase.
 - Composite organization-aware foreign keys from stock movements to products and warehouses.
 - Composite organization-aware User → Role relation to prevent cross-tenant role assignment.
 - Stock movement categories for opening, receipts, dispatches, returns, adjustments and future transfers.
@@ -55,8 +56,8 @@ All routes are under `/api/v1`.
 2. **Frontend pages for Retailers and Products are still placeholders.** No authenticated API client/login flow has been wired to these endpoints yet.
 3. **Login clients must now submit `organizationSlug`** alongside email and password; update any external client using the old login contract.
 4. **Permissions must be assigned to the appropriate organization roles:** `retailers.manage`, `products.manage`, `inventory.read`, `inventory.manage`.
-5. **No sales orders, reservations, invoices, payments or receivables exist yet.** Those must be implemented as transactional financial workflows before a paid distributor pilot.
-6. **Stock movement idempotency is not yet implemented.** Clients must not blindly retry a stock movement POST after a timeout until idempotency keys are added.
+5. **Sales order and stock reservation tables are schema-only at this stage.** No order endpoints, reservation transactions, fulfilment, invoices, payments or receivables have been implemented yet. See `PHASE-3-ORDER-TO-CASH-PLAN.md` for requirements and release gates.
+6. **Stock movement and order-command idempotency are not yet implemented.** Clients must not blindly retry a stock movement POST after a timeout until idempotency keys are added.
 7. **Transfers are represented in the enum but no transfer workflow is exposed.** Do not create transfer movements independently; implement paired, atomic warehouse transfers first.
 8. **Build, lint, typecheck, Prisma validation/generation and tests must pass before merge.** GitHub Actions is configured to run these checks on this PR; a queued or running check is not a passing check.
 
