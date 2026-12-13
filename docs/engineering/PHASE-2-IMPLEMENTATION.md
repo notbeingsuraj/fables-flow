@@ -39,7 +39,9 @@ All routes are under `/api/v1`.
 - Tenant IDs are sourced from the verified JWT payload, not request bodies.
 - Retailer/product queries explicitly scope by organization.
 - Prisma tenant middleware no longer rewrites single-record update/delete operations into bulk operations. It preserves the operation and adds the tenant predicate.
+- Tenant middleware overrides, rather than trusts, any caller-supplied organizationId for tenant-scoped reads/writes/creates/upserts.
 - The permission join table is not filtered by a nonexistent organizationId; the guard first verifies that the role belongs to the authenticated organization.
+- Tenant context is established only from access tokens, and JWT validation rejects users in suspended organizations.
 - Login requires an organization slug, removing ambiguous global email lookup where the same email exists in multiple tenants.
 - Refresh tokens rotate using a compare-and-swap update. Reuse of an old, correctly signed token revokes active sessions.
 - Login now requires an organization slug, eliminating ambiguous global email lookup where the same email exists in multiple tenants.
