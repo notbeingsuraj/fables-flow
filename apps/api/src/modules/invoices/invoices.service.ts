@@ -232,7 +232,6 @@ export class InvoicesService {
         });
         if (!invoice) throw new NotFoundException('Issued invoice not found');
 
-        const requestedIds = input.lines.map((line) => line.invoiceLineId).sort();
         const lineById = new Map(invoice.lines.map((line) => [line.id, line]));
         const requested = input.lines.map((item) => {
           const line = lineById.get(item.invoiceLineId);
