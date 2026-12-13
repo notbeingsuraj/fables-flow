@@ -278,6 +278,93 @@ export class SalesOrdersService {
     });
   }
 
+  async fulfil(
+    organizationId: string,
+    actorId: string,
+    id: string,
+    key: string,
+    input: { lines: Array<{ orderLineId: string; quantity: string }> },
+  ): Promise<unknown> {
+    return this.runIdempotent(organizationId, actorId, 'sales-order.fulfil', key, { id, input }, async (tx) => {
+      // Serialize fulfilment commands for this order to prevent double dispatch.
+      await tx.$queryRaw`SELECT id FROM sales_orders WHERE id = ${id}::uuid AND organization_id = ${organizationId}::uuid FOR UPDATE`;
+      const order = await tx.salesOrder.findFirst({
+        where: { id, organizationId },
+        include: { lines: true, reservations: true },
+      });
+      if (!order) throw new NotFoundException('Sales order not found');
+      if (!['CONFIRMED', 'PARTIALLY_FULFILLED'].includes(order.status)) {
+        throw new ConflictException('Only confirmed or partially fulfilled orders can be fulfilled');
+      }
+
+      const orderLineIds = new Set(order.lines.map((line) => line.id));
+      for (const requested of input.lines) {
+        if (!orderLineIds.has(requested.orderLineId)) {
+          throw new BadRequestException('Fulfilment contains a line that does not belong to this order');
+        }
+        const reservation = order.reservations.find((item) => item.orderLineId === requested.orderLineId);
+        if (!reservation) throw new ConflictException('Stock reservation is missing for an order line');
+        const quantity = new Prisma.Decimal(requested.quantity);
+        const remaining = reservation.quantity.minus(reservation.fulfilledQty).minus(reservation.releasedQty);
+        if (quantity.greaterThan(remaining)) {
+          throw new ConflictException(`Fulfilment quantity exceeds reserved balance. Remaining: ${remaining.toFixed(3)}`);
+        }
+
+        await tx.stockMovement.create({
+          data: {
+            organizationId,
+            productId: reservation.productId,
+            warehouseId: reservation.warehouseId,
+            movementType: 'SALE_DISPATCH',
+            quantity,
+            referenceType: 'SALES_ORDER',
+            referenceId: order.id,
+            reason: `Fulfilment of ${order.orderNumber}`,
+            createdBy: actorId,
+          },
+        });
+        await tx.stockReservation.update({
+          where: { id: reservation.id },
+          data: { fulfilledQty: reservation.fulfilledQty.plus(quantity) },
+        });
+      }
+
+      const refreshedReservations = await tx.stockReservation.findMany({
+        where: { organizationId, orderId: order.id },
+      });
+      const isFullyFulfilled = refreshedReservations.every((reservation) =>
+        reservation.fulfilledQty.greaterThanOrEqualTo(reservation.quantity.minus(reservation.releasedQty)),
+      );
+      const status = isFullyFulfilled ? 'FULFILLED' : 'PARTIALLY_FULFILLED';
+      const updated = await tx.salesOrder.update({
+        where: { id: order.id },
+        data: {
+          status,
+          ...(isFullyFulfilled ? { fulfilledAt: new Date() } : {}),
+        },
+        include: { lines: true, reservations: true },
+      });
+      await tx.auditLog.create({
+        data: {
+          organizationId,
+          actorId,
+          entityName: 'SalesOrder',
+          entityId: order.id,
+          action: 'FULFIL',
+          newValues: {
+            status,
+            dispatchedLines: input.lines.length,
+            dispatchedQuantities: input.lines.map((line) => ({
+              orderLineId: line.orderLineId,
+              quantity: line.quantity,
+            })),
+          },
+        },
+      });
+      return updated;
+    });
+  }
+
   async cancel(
     organizationId: string,
     actorId: string,
