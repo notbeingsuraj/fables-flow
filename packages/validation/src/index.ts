@@ -20,3 +20,5 @@ export * from './roles';
 export * from './orgs';
 
 export * from './retailers';
+
+export * from './products';
