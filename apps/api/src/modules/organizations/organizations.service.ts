@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@fables-flow/database';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { UpdateOrgSettingsInput, UpdateOrganizationTaxProfileInput } from '@fables-flow/validation';
 import { tenantStorage } from '../../core/context/tenant.context';
@@ -34,7 +35,7 @@ export class OrganizationsService {
         legalName: input.legalName,
         gstin: input.gstin,
         gstStateCode: input.gstStateCode,
-        registeredAddress: input.registeredAddress,
+        registeredAddress: input.registeredAddress as Prisma.InputJsonValue,
       },
     });
   }
