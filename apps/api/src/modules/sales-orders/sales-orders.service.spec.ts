@@ -3,7 +3,7 @@ import { Prisma } from '@fables-flow/database';
 import { SalesOrdersService } from './sales-orders.service';
 import type { PrismaService } from '../../prisma/prisma.service';
 
-describe('SalesOrdersService', () => {
+type OrderCreateData = {\n  organizationId: string;\n  grandTotal: Prisma.Decimal;\n  lines: { create: Array<Record<string, unknown>> };\n  [key: string]: unknown;\n};\n\ndescribe('SalesOrdersService', () => {
   const product = {
     id: 'product-a',
     organizationId: 'org-a',
@@ -51,7 +51,7 @@ describe('SalesOrdersService', () => {
     tx.retailer.findFirst.mockResolvedValue({ id: 'retailer-a' });
     tx.warehouse.findFirst.mockResolvedValue({ id: 'warehouse-a' });
     tx.product.findMany.mockResolvedValue([product]);
-    tx.salesOrder.create.mockImplementation(({ data }: { data: Record<string, any> }) => ({
+    tx.salesOrder.create.mockImplementation(({ data }: { data: OrderCreateData }) => ({
       ...data,
       id: 'order-a',
       lines: data.lines.create,
@@ -74,15 +74,15 @@ describe('SalesOrdersService', () => {
     }) as { organizationId: string; lines: Array<Record<string, unknown>> };
 
     const createCall = tx.salesOrder.create.mock.calls[0]?.[0] as {
-      data: Record<string, any>;
+      data: OrderCreateData;
     };
     const line = createCall.data.lines.create[0];
     expect(createCall.data.organizationId).toBe('org-a');
     expect(line.skuSnapshot).toBe('SKU-001');
-    expect(line.taxableValue.toFixed(2)).toBe('190.00');
-    expect(line.cgstAmount.toFixed(2)).toBe('17.10');
-    expect(line.sgstAmount.toFixed(2)).toBe('17.10');
-    expect(line.igstAmount.toFixed(2)).toBe('0.00');
+    expect((line.taxableValue as Prisma.Decimal).toFixed(2)).toBe('190.00');
+    expect((line.cgstAmount as Prisma.Decimal).toFixed(2)).toBe('17.10');
+    expect((line.sgstAmount as Prisma.Decimal).toFixed(2)).toBe('17.10');
+    expect((line.igstAmount as Prisma.Decimal).toFixed(2)).toBe('0.00');
     expect(createCall.data.grandTotal.toFixed(2)).toBe('224.20');
     expect(result.organizationId).toBe('org-a');
     expect(tx.idempotencyRecord.create).toHaveBeenCalledOnce();
