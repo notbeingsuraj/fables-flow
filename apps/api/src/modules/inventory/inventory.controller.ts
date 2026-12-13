@@ -1,5 +1,5 @@
-import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Get, Headers, Post, Query, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { createStockMovementSchema, inventoryQuerySchema } from '@fables-flow/validation';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { RequirePermissions } from '../auth/decorators/permissions.decorator';
@@ -36,15 +36,18 @@ export class InventoryController {
 
   @Post('movements')
   @RequirePermissions('inventory.manage')
-  @ApiOperation({ summary: 'Record a stock receipt, return or adjustment' })
+  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  @ApiOperation({ summary: 'Idempotently record a stock receipt, return or adjustment' })
   createMovement(
     @CurrentUser('orgId') organizationId: string,
     @CurrentUser('sub') actorId: string,
+    @Headers('idempotency-key') key: string,
     @Body() body: unknown,
   ): Promise<unknown> {
     return this.inventoryService.createMovement(
       organizationId,
       actorId,
+      key,
       createStockMovementSchema.parse(body),
     );
   }
