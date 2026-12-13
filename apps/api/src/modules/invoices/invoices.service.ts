@@ -412,7 +412,7 @@ export class InvoicesService {
   async findOne(organizationId: string, id: string): Promise<unknown> {
     const invoice = await this.prisma.invoice.findFirst({
       where: { id, organizationId },
-      include: { lines: true, retailer: true, salesOrder: { select: { id: true, orderNumber: true } } },
+      include: { lines: true, creditNotes: { include: { lines: true }, orderBy: { issueDate: 'desc' } }, retailer: true, salesOrder: { select: { id: true, orderNumber: true } } },
     });
     if (!invoice) throw new NotFoundException('Invoice not found');
     return invoice;
