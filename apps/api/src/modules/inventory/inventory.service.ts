@@ -43,7 +43,7 @@ export class InventoryService {
     });
   }
 
-  async listMovements(organizationId: string, query: InventoryQuery) {
+  async listMovements(organizationId: string, query: InventoryQuery): Promise<unknown> {
     return this.prisma.stockMovement.findMany({
       where: {
         organizationId,
@@ -63,7 +63,7 @@ export class InventoryService {
     organizationId: string,
     actorId: string,
     input: CreateStockMovementInput,
-  ) {
+  ): Promise<unknown> {
     if (!organizationId) throw new BadRequestException('Organization context is required');
 
     return this.prisma.$transaction(async (tx) => {
