@@ -183,7 +183,7 @@ export class SalesOrdersService {
             orderNumber: order.orderNumber,
             retailerId: order.retailerId,
             warehouseId: order.warehouseId,
-            lineCount: order.lines.length,
+            lineCount: createdOrder.lines.length,
             grandTotal: grandTotal.toFixed(2),
           },
         },
