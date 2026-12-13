@@ -27,7 +27,7 @@ export const createSalesOrderSchema = z.object({
   }
 });
 
-export const fulfilSalesOrderSchema = z.object({
+export const updateSalesOrderDraftSchema = createSalesOrderSchema;\n\nexport const fulfilSalesOrderSchema = z.object({
   lines: z.array(z.object({
     orderLineId: z.string().uuid(),
     quantity: decimalQuantity,
@@ -51,5 +51,5 @@ export const salesOrderQuerySchema = z.object({
 });
 
 export type CreateSalesOrderInput = z.infer<typeof createSalesOrderSchema>;
-export type FulfilSalesOrderInput = z.infer<typeof fulfilSalesOrderSchema>;
+export type UpdateSalesOrderDraftInput = z.infer<typeof updateSalesOrderDraftSchema>;\nexport type FulfilSalesOrderInput = z.infer<typeof fulfilSalesOrderSchema>;
 export type SalesOrderQuery = z.infer<typeof salesOrderQuerySchema>;
