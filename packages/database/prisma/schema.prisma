@@ -386,6 +386,8 @@ model Invoice {
   paymentStatus         InvoicePaymentStatus @default(UNPAID) @map("payment_status")
   amountPaid            Decimal              @default(0) @map("amount_paid") @db.Decimal(14, 2)
   receiptAllocations    ReceiptAllocation[]
+  creditNotes           CreditNote[]
+  creditNoteTotal       Decimal              @default(0) @map("credit_note_total") @db.Decimal(14, 2)
   invoiceDate           DateTime             @default(now()) @map("invoice_date")
   placeOfSupplyStateCode String              @map("place_of_supply_state_code") @db.VarChar(2)
   sellerSnapshot        Json                 @map("seller_snapshot")
@@ -406,6 +408,65 @@ model Invoice {
   @@index([organizationId, invoiceDate])
   @@index([organizationId, retailerId, invoiceDate])
   @@map("invoices")
+}
+
+enum CreditNoteStatus {
+  ISSUED
+  VOIDED
+}
+
+model CreditNote {
+  id                String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId    String           @map("organization_id") @db.Uuid
+  invoiceId         String           @map("invoice_id") @db.Uuid
+  invoice           Invoice          @relation(fields: [organizationId, invoiceId], references: [organizationId, id], onDelete: Restrict)
+  creditNoteNumber String           @map("credit_note_number") @db.VarChar(20)
+  financialYear    String           @map("financial_year") @db.VarChar(9)
+  status           CreditNoteStatus @default(ISSUED)
+  reason           String           @db.VarChar(500)
+  issueDate        DateTime         @default(now()) @map("issue_date")
+  subtotal         Decimal          @db.Decimal(14, 2)
+  discountTotal    Decimal          @default(0) @map("discount_total") @db.Decimal(14, 2)
+  taxableTotal     Decimal          @map("taxable_total") @db.Decimal(14, 2)
+  cgstTotal        Decimal          @default(0) @map("cgst_total") @db.Decimal(14, 2)
+  sgstTotal        Decimal          @default(0) @map("sgst_total") @db.Decimal(14, 2)
+  igstTotal        Decimal          @default(0) @map("igst_total") @db.Decimal(14, 2)
+  grandTotal       Decimal          @map("grand_total") @db.Decimal(14, 2)
+  createdBy        String           @map("created_by") @db.Uuid
+  lines            CreditNoteLine[]
+  createdAt        DateTime         @default(now()) @map("created_at")
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, creditNoteNumber])
+  @@index([organizationId, invoiceId, issueDate])
+  @@map("credit_notes")
+}
+
+model CreditNoteLine {
+  id                String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId    String      @map("organization_id") @db.Uuid
+  creditNoteId      String      @map("credit_note_id") @db.Uuid
+  creditNote        CreditNote  @relation(fields: [organizationId, creditNoteId], references: [organizationId, id], onDelete: Restrict)
+  invoiceLineId     String      @map("invoice_line_id") @db.Uuid
+  invoiceLine       InvoiceLine @relation(fields: [organizationId, invoiceLineId], references: [organizationId, id], onDelete: Restrict)
+  skuSnapshot       String      @map("sku_snapshot") @db.VarChar(80)
+  descriptionSnapshot String    @map("description_snapshot") @db.VarChar(200)
+  hsnCodeSnapshot   String      @map("hsn_code_snapshot") @db.VarChar(20)
+  unitSnapshot      String      @map("unit_snapshot") @db.VarChar(20)
+  gstRateSnapshot   Decimal     @map("gst_rate_snapshot") @db.Decimal(5, 2)
+  quantity          Decimal     @db.Decimal(14, 3)
+  subtotal          Decimal     @db.Decimal(14, 2)
+  discountAmount    Decimal     @default(0) @map("discount_amount") @db.Decimal(14, 2)
+  taxableValue      Decimal     @map("taxable_value") @db.Decimal(14, 2)
+  cgstAmount        Decimal     @default(0) @map("cgst_amount") @db.Decimal(14, 2)
+  sgstAmount        Decimal     @default(0) @map("sgst_amount") @db.Decimal(14, 2)
+  igstAmount        Decimal     @default(0) @map("igst_amount") @db.Decimal(14, 2)
+  lineTotal         Decimal     @map("line_total") @db.Decimal(14, 2)
+  createdAt         DateTime    @default(now()) @map("created_at")
+
+  @@index([organizationId, creditNoteId])
+  @@index([organizationId, invoiceLineId])
+  @@map("credit_note_lines")
 }
 
 model PaymentReceipt {
@@ -466,8 +527,17 @@ model InvoiceLine {
   sgstAmount        Decimal     @default(0) @map("sgst_amount") @db.Decimal(14, 2)
   igstAmount        Decimal     @default(0) @map("igst_amount") @db.Decimal(14, 2)
   lineTotal         Decimal     @map("line_total") @db.Decimal(14, 2)
+  creditedQty       Decimal     @default(0) @map("credited_qty") @db.Decimal(14, 3)
+  creditedDiscount  Decimal     @default(0) @map("credited_discount") @db.Decimal(14, 2)
+  creditedTaxable   Decimal     @default(0) @map("credited_taxable") @db.Decimal(14, 2)
+  creditedCgst      Decimal     @default(0) @map("credited_cgst") @db.Decimal(14, 2)
+  creditedSgst      Decimal     @default(0) @map("credited_sgst") @db.Decimal(14, 2)
+  creditedIgst      Decimal     @default(0) @map("credited_igst") @db.Decimal(14, 2)
+  creditedTotal     Decimal     @default(0) @map("credited_total") @db.Decimal(14, 2)
+  creditNoteLines   CreditNoteLine[]
   createdAt         DateTime    @default(now()) @map("created_at")
 
+  @@unique([organizationId, id])
   @@index([organizationId, invoiceId])
   @@index([organizationId, salesOrderLineId])
   @@map("invoice_lines")
