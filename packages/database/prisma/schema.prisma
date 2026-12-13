@@ -51,6 +51,7 @@ model Organization {
   idempotencyRecords IdempotencyRecord[]
   invoices          Invoice[]
   financialSequences FinancialSequence[]
+  paymentReceipts PaymentReceipt[]
 
   createdAt        DateTime             @default(now()) @map("created_at")
   updatedAt        DateTime             @updatedAt @map("updated_at")
@@ -246,6 +247,7 @@ model Retailer {
   status         RetailerStatus @default(ACTIVE)
   salesOrders    SalesOrder[]
   invoices       Invoice[]
+  paymentReceipts PaymentReceipt[]
   notes          String?        @db.Text
   createdAt      DateTime       @default(now()) @map("created_at")
   updatedAt      DateTime       @updatedAt @map("updated_at")
@@ -346,6 +348,15 @@ enum InvoicePaymentStatus {
   PAID
 }
 
+enum PaymentMethod {
+  CASH
+  UPI
+  BANK_TRANSFER
+  CHEQUE
+  CARD
+  OTHER
+}
+
 model FinancialSequence {
   id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   organizationId String       @map("organization_id") @db.Uuid
@@ -373,6 +384,8 @@ model Invoice {
   retailer              Retailer             @relation(fields: [organizationId, retailerId], references: [organizationId, id], onDelete: Restrict)
   status                InvoiceStatus        @default(ISSUED)
   paymentStatus         InvoicePaymentStatus @default(UNPAID) @map("payment_status")
+  amountPaid            Decimal              @default(0) @map("amount_paid") @db.Decimal(14, 2)
+  receiptAllocations    ReceiptAllocation[]
   invoiceDate           DateTime             @default(now()) @map("invoice_date")
   placeOfSupplyStateCode String              @map("place_of_supply_state_code") @db.VarChar(2)
   sellerSnapshot        Json                 @map("seller_snapshot")
@@ -393,6 +406,44 @@ model Invoice {
   @@index([organizationId, invoiceDate])
   @@index([organizationId, retailerId, invoiceDate])
   @@map("invoices")
+}
+
+model PaymentReceipt {
+  id             String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String              @map("organization_id") @db.Uuid
+  organization   Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  receiptNumber  String              @map("receipt_number") @db.VarChar(24)
+  retailerId     String              @map("retailer_id") @db.Uuid
+  retailer       Retailer            @relation(fields: [organizationId, retailerId], references: [organizationId, id], onDelete: Restrict)
+  amount         Decimal             @db.Decimal(14, 2)
+  method         PaymentMethod
+  reference      String?             @db.VarChar(120)
+  receivedAt     DateTime            @map("received_at")
+  notes          String?             @db.Text
+  createdBy      String              @map("created_by") @db.Uuid
+  allocations    ReceiptAllocation[]
+  createdAt      DateTime            @default(now()) @map("created_at")
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, receiptNumber])
+  @@index([organizationId, retailerId, receivedAt])
+  @@map("payment_receipts")
+}
+
+model ReceiptAllocation {
+  id             String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String         @map("organization_id") @db.Uuid
+  receiptId      String         @map("receipt_id") @db.Uuid
+  receipt        PaymentReceipt @relation(fields: [organizationId, receiptId], references: [organizationId, id], onDelete: Restrict)
+  invoiceId      String         @map("invoice_id") @db.Uuid
+  invoice        Invoice        @relation(fields: [organizationId, invoiceId], references: [organizationId, id], onDelete: Restrict)
+  amount         Decimal        @db.Decimal(14, 2)
+  createdAt      DateTime       @default(now()) @map("created_at")
+
+  @@unique([organizationId, id])
+  @@index([organizationId, invoiceId])
+  @@index([organizationId, receiptId])
+  @@map("receipt_allocations")
 }
 
 model InvoiceLine {
