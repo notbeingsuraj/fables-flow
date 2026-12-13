@@ -1,7 +1,7 @@
 # Phase 2 implementation status — Distributor data foundation
 
 **Branch:** `audit/market-fit-security-foundation`  
-**Status:** Backend foundation implemented; CI passed on commit `ca5f8b2`. Phase 3 schema foundation is now being added.
+**Status:** Phase 2 baseline passed CI on commit `ca5f8b2`. Phase 3 now includes sales-order draft, reservation, fulfilment and cancellation API foundations; latest CI verification is pending.
 
 ## Implemented in this phase
 
@@ -9,7 +9,7 @@
 - Tenant-scoped Retailer and Product master records.
 - Warehouse records with organization-scoped warehouse codes.
 - Immutable StockMovement ledger with decimal quantity/cost values.
-- Initial SalesOrder, SalesOrderLine, and StockReservation schema for the order-to-cash phase.
+- SalesOrder, SalesOrderLine, StockReservation and IdempotencyRecord schema for order-to-cash workflows.
 - Composite organization-aware foreign keys from stock movements to products and warehouses.
 - Composite organization-aware User → Role relation to prevent cross-tenant role assignment.
 - Stock movement categories for opening, receipts, dispatches, returns, adjustments and future transfers.
@@ -34,7 +34,7 @@ All routes are under `/api/v1`.
 | PATCH | `/warehouses/:id` | `inventory.manage` | Update warehouse |
 | GET | `/inventory/on-hand` | `inventory.read` | Calculate stock from ledger |
 | GET | `/inventory/movements` | `inventory.read` | Read latest ledger movements |
-| POST | `/inventory/movements` | `inventory.manage` | Record opening/receipt/return/adjustment |
+| POST | `/inventory/movements` | `inventory.manage` | Record opening/receipt/return/adjustment |\n| GET | `/sales-orders` | `sales-orders.read` | Paginated order list |\n| GET | `/sales-orders/:id` | `sales-orders.read` | Order details and reservations |\n| POST | `/sales-orders` | `sales-orders.manage` | Idempotent draft creation |\n| POST | `/sales-orders/:id/confirm` | `sales-orders.manage` | Atomically reserve stock and confirm |\n| POST | `/sales-orders/:id/fulfil` | `sales-orders.manage` | Partial or complete stock dispatch |\n| POST | `/sales-orders/:id/cancel` | `sales-orders.manage` | Cancel and release unfulfilled reservation |
 
 ### Security and correctness
 - Tenant IDs are sourced from the verified JWT payload, not request bodies.
@@ -56,9 +56,9 @@ All routes are under `/api/v1`.
 2. **Frontend pages for Retailers and Products are still placeholders.** No authenticated API client/login flow has been wired to these endpoints yet.
 3. **Login clients must now submit `organizationSlug`** alongside email and password; update any external client using the old login contract.
 4. **Permissions must be assigned to the appropriate organization roles:** `retailers.manage`, `products.manage`, `inventory.read`, `inventory.manage`.
-5. **Sales order and stock reservation tables are schema-only at this stage.** No order endpoints, reservation transactions, fulfilment, invoices, payments or receivables have been implemented yet. See `PHASE-3-ORDER-TO-CASH-PLAN.md` for requirements and release gates.
-6. **Stock movement and order-command idempotency are not yet implemented.** Clients must not blindly retry a stock movement POST after a timeout until idempotency keys are added.
-7. **Transfers are represented in the enum but no transfer workflow is exposed.** Do not create transfer movements independently; implement paired, atomic warehouse transfers first.
+5. **Sales order workflows are partial.** Draft creation, stock reservation on confirmation, partial fulfilment, cancellation and command idempotency are implemented on the PR branch. Invoice issuance, credit notes, payments, allocations, receivables and ageing are not implemented yet. GST tax mode is currently supplied by the caller and is not independently validated against seller/buyer state; these order totals are not tax-invoice authority. See `PHASE-3-ORDER-TO-CASH-PLAN.md` for requirements and release gates.
+6. **Stock movement POST idempotency is not yet implemented.** Sales order create/confirm/fulfil/cancel commands require an `Idempotency-Key` header and persist the response; manual stock movement clients must not blindly retry after a timeout.
+7. **Sales order fulfilment is only a stock dispatch workflow.** There is no pick/pack, delivery tracking, proof of delivery or return workflow yet. Transfers are represented in the enum but no transfer workflow is exposed. Do not create transfer movements independently; implement paired, atomic warehouse transfers first.
 8. **Build, lint, typecheck, Prisma validation/generation and tests must pass before merge.** GitHub Actions is configured to run these checks on this PR; a queued or running check is not a passing check.
 
 ## Local verification
