@@ -8,6 +8,7 @@ import { UsersModule } from './modules/users/users.module';
 import { OrganizationsModule } from './modules/organizations/organizations.module';
 import { AuditLogsModule } from './modules/audit-logs/audit-logs.module';
 import { RetailersModule } from './modules/retailers/retailers.module';
+import { ProductsModule } from './modules/products/products.module';
 import { TenantMiddleware } from './core/context/tenant.middleware';
 
 @Module({
@@ -19,6 +20,7 @@ import { TenantMiddleware } from './core/context/tenant.middleware';
     OrganizationsModule,
     AuditLogsModule,
     RetailersModule,
+    ProductsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
