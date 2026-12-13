@@ -34,7 +34,7 @@ export class RetailersController {
   findAll(
     @CurrentUser('orgId') organizationId: string,
     @Query() query: Record<string, string>,
-  ) {
+  ): Promise<unknown> {
     return this.retailersService.findAll(organizationId, paginationQuerySchema.parse(query));
   }
 
@@ -43,7 +43,7 @@ export class RetailersController {
   findOne(
     @CurrentUser('orgId') organizationId: string,
     @Param('id') id: string,
-  ) {
+  ): Promise<unknown> {
     return this.retailersService.findOne(organizationId, id);
   }
 
@@ -52,7 +52,7 @@ export class RetailersController {
   create(
     @CurrentUser('orgId') organizationId: string,
     @Body() body: unknown,
-  ) {
+  ): Promise<unknown> {
     return this.retailersService.create(organizationId, createRetailerSchema.parse(body));
   }
 
@@ -62,7 +62,7 @@ export class RetailersController {
     @CurrentUser('orgId') organizationId: string,
     @Param('id') id: string,
     @Body() body: unknown,
-  ) {
+  ): Promise<unknown> {
     return this.retailersService.update(organizationId, id, updateRetailerSchema.parse(body));
   }
 
