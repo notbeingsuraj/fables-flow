@@ -14,7 +14,9 @@ describe('InvoicesService', () => {
     salesOrder: { findFirst: vi.fn() },
     organization: { findUnique: vi.fn() },
     financialSequence: { upsert: vi.fn() },
-    invoice: { create: vi.fn(), findFirst: vi.fn() },
+    invoice: { create: vi.fn(), findFirst: vi.fn(), update: vi.fn() },
+    invoiceLine: { update: vi.fn() },
+    creditNote: { create: vi.fn() },
     stockReservation: { update: vi.fn() },
     auditLog: { create: vi.fn() },
   };
@@ -149,4 +151,98 @@ describe('InvoicesService', () => {
     expect(tx.financialSequence.upsert).not.toHaveBeenCalled();
     expect(tx.invoice.create).not.toHaveBeenCalled();
   });
+  it('issues a proportional partial credit note and reduces invoice receivables', async () => {
+    tx.invoice.findFirst.mockResolvedValue({
+      id: 'invoice-1',
+      invoiceNumber: 'INV/26-27/000001',
+      status: 'ISSUED',
+      grandTotal: new Prisma.Decimal('224.20'),
+      creditNoteTotal: new Prisma.Decimal('0.00'),
+      amountPaid: new Prisma.Decimal('0.00'),
+      lines: [{
+        id: 'invoice-line-1',
+        skuSnapshot: 'SKU-1',
+        descriptionSnapshot: 'Sample Item',
+        hsnCodeSnapshot: '1001',
+        unitSnapshot: 'PCS',
+        gstRateSnapshot: new Prisma.Decimal('18'),
+        quantity: new Prisma.Decimal('2'),
+        unitPrice: new Prisma.Decimal('100'),
+        discountAmount: new Prisma.Decimal('10'),
+        taxableValue: new Prisma.Decimal('190'),
+        cgstAmount: new Prisma.Decimal('17.10'),
+        sgstAmount: new Prisma.Decimal('17.10'),
+        igstAmount: new Prisma.Decimal('0'),
+        creditedQty: new Prisma.Decimal('0'),
+        creditedDiscount: new Prisma.Decimal('0'),
+        creditedTaxable: new Prisma.Decimal('0'),
+        creditedCgst: new Prisma.Decimal('0'),
+        creditedSgst: new Prisma.Decimal('0'),
+        creditedIgst: new Prisma.Decimal('0'),
+        creditedTotal: new Prisma.Decimal('0'),
+      }],
+    });
+    tx.financialSequence.upsert.mockResolvedValue({ prefix: 'CN', nextNumber: 1 });
+    tx.creditNote.create.mockImplementation(async ({ data }: { data: { creditNoteNumber: string; grandTotal: Prisma.Decimal; lines: { createMany: { data: Array<Record<string, unknown>> } } } }) => ({
+      id: 'credit-note-1',
+      creditNoteNumber: data.creditNoteNumber,
+      grandTotal: data.grandTotal,
+      lines: data.lines.createMany.data,
+    }));
+
+    const result = await service.createCreditNote(
+      'org-1',
+      'user-1',
+      'invoice-1',
+      'credit-note-key-01',
+      { reason: 'Goods returned by retailer', lines: [{ invoiceLineId: 'invoice-line-1', quantity: '1' }] },
+    ) as { creditNoteNumber: string; grandTotal: Prisma.Decimal };
+
+    const createCall = tx.creditNote.create.mock.calls[0]?.[0] as {
+      data: { creditNoteNumber: string; grandTotal: Prisma.Decimal; lines: { createMany: { data: Array<Record<string, unknown>> } } };
+    };
+    const line = createCall.data.lines.createMany.data[0];
+    expect(result.creditNoteNumber).toMatch(/^CN\/\d{2}-\d{2}\/\d{6}$/);
+    expect(createCall.data.grandTotal.toFixed(2)).toBe('112.10');
+    expect((line?.taxableValue as Prisma.Decimal).toFixed(2)).toBe('95.00');
+    expect((line?.cgstAmount as Prisma.Decimal).toFixed(2)).toBe('8.55');
+    expect((line?.sgstAmount as Prisma.Decimal).toFixed(2)).toBe('8.55');
+    expect(tx.invoiceLine.update).toHaveBeenCalledOnce();
+    expect(tx.invoice.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'invoice-1' },
+      data: expect.objectContaining({
+        creditNoteTotal: expect.any(Prisma.Decimal),
+        paymentStatus: 'UNPAID',
+      }),
+    }));
+    expect(tx.auditLog.create).toHaveBeenCalledOnce();
+  });
+
+  it('rejects credit quantities above the uncredited invoice-line quantity', async () => {
+    tx.invoice.findFirst.mockResolvedValue({
+      id: 'invoice-1',
+      invoiceNumber: 'INV/26-27/000001',
+      status: 'ISSUED',
+      grandTotal: new Prisma.Decimal('224.20'),
+      creditNoteTotal: new Prisma.Decimal('0.00'),
+      amountPaid: new Prisma.Decimal('0.00'),
+      lines: [{
+        id: 'invoice-line-1',
+        skuSnapshot: 'SKU-1',
+        quantity: new Prisma.Decimal('2'),
+        creditedQty: new Prisma.Decimal('1.5'),
+      }],
+    });
+
+    await expect(service.createCreditNote(
+      'org-1',
+      'user-1',
+      'invoice-1',
+      'credit-note-key-02',
+      { reason: 'Goods returned by retailer', lines: [{ invoiceLineId: 'invoice-line-1', quantity: '1' }] },
+    )).rejects.toThrow('Credit quantity exceeds remaining invoice quantity');
+
+    expect(tx.creditNote.create).not.toHaveBeenCalled();
+  });
+
 });
