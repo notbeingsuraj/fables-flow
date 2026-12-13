@@ -50,14 +50,13 @@ export class InvoicesService {
         }
 
         const retailer = order.retailer;
-        const placeOfSupplyStateCode = retailer.placeOfSupplyStateCode;
+        const placeOfSupplyStateCode = order.placeOfSupplyStateCode ?? retailer.placeOfSupplyStateCode;
         const buyerAddress = retailer.shippingAddress ?? retailer.billingAddress;
         if (!placeOfSupplyStateCode || !/^\d{2}$/.test(placeOfSupplyStateCode) || !buyerAddress) {
           throw new BadRequestException('Retailer place-of-supply state code and shipping or billing address are required');
         }
         if (retailer.gstin && (
-          !GSTIN_PATTERN.test(retailer.gstin) ||
-          retailer.gstin.slice(0, 2) !== placeOfSupplyStateCode
+          !GSTIN_PATTERN.test(retailer.gstin)
         )) {
           throw new BadRequestException('Buyer GSTIN is invalid or does not match the place-of-supply state code');
         }
