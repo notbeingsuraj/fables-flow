@@ -1,0 +1,29 @@
+import { z } from 'zod';
+
+const decimalQuantity = z.string().regex(/^\d{1,11}(\.\d{1,3})?$/).refine((value) => Number(value) > 0, 'Quantity must be greater than zero');
+const decimalMoney = z.string().regex(/^\d{1,12}(\.\d{1,2})?$/).refine((value) => Number.isFinite(Number(value)) && Number(value) >= 0, 'Amount must be zero or greater');
+
+export const createSalesOrderSchema = z.object({
+  retailerId: z.string().uuid(),
+  warehouseId: z.string().uuid(),
+  taxMode: z.enum(['INTRA_STATE', 'INTER_STATE']),
+  orderDate: z.coerce.date().optional(),
+  expectedDeliveryAt: z.coerce.date().optional(),
+  notes: z.string().trim().max(4000).optional(),
+  lines: z.array(z.object({
+    productId: z.string().uuid(),
+    quantity: decimalQuantity,
+    unitPrice: decimalMoney.optional(),
+    discountAmount: decimalMoney.optional(),
+  }).strict()).min(1).max(200),
+}).strict();
+
+export const salesOrderQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(25),
+  status: z.enum(['DRAFT', 'CONFIRMED', 'PARTIALLY_FULFILLED', 'FULFILLED', 'CANCELLED']).optional(),
+  retailerId: z.string().uuid().optional(),
+});
+
+export type CreateSalesOrderInput = z.infer<typeof createSalesOrderSchema>;
+export type SalesOrderQuery = z.infer<typeof salesOrderQuerySchema>;
