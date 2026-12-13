@@ -158,13 +158,21 @@ export class AuthService {
 
       // Rotate the refresh token on every successful use. The previous token hash
       // is replaced atomically, making the previous token unusable.
-      await this.prisma.session.update({
-        where: { id: activeSession.id },
+      const rotation = await this.prisma.session.updateMany({
+        where: {
+          id: activeSession.id,
+          refreshTokenHash: activeSession.refreshTokenHash,
+          isRevoked: false,
+          expiresAt: { gt: new Date() },
+        },
         data: {
           refreshTokenHash,
           expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
         },
       });
+      if (rotation.count !== 1) {
+        throw new UnauthorizedException('Refresh token was already used');
+      }
 
       return { accessToken, refreshToken };
     } catch {
