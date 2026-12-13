@@ -42,7 +42,7 @@ export class InvoicesService {
           where: { id: organizationId },
           select: { name: true, legalName: true, gstin: true, gstStateCode: true, registeredAddress: true },
         });
-        if (!seller?.legalName || !seller.gstin || !seller.gstStateCode || !seller.registeredAddress) {
+        if (!seller?.legalName || !seller.gstin || !seller.gstStateCode || !this.hasAddress(seller.registeredAddress)) {
           throw new BadRequestException('Complete seller legal name, GSTIN, GST state code and registered address before issuing invoices');
         }
         if (!GSTIN_PATTERN.test(seller.gstin) || seller.gstin.slice(0, 2) !== seller.gstStateCode) {
@@ -92,7 +92,7 @@ export class InvoicesService {
           },
           update: { nextNumber: { increment: 1 } },
         });
-        const invoiceNumber = `${sequence.prefix}/${financialYear}/${String(sequence.nextNumber).padStart(6, '0')}`;
+        const invoiceNumber = `${sequence.prefix}/${financialYear.slice(2)}/${String(sequence.nextNumber).padStart(6, '0')}`;
         if (invoiceNumber.length > 16) {
           throw new ConflictException('Configured invoice number exceeds the GST invoice number length limit');
         }
@@ -110,11 +110,7 @@ export class InvoicesService {
           }
           const gross = line.unitPrice.mul(quantity).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
           const remainingOrderQuantity = line.quantity.minus(reservation.invoicedQty);
-          const remainingDiscount = line.discountAmount.minus(
-            // Earlier invoices are reflected by the reservation quantity; distribute the
-            // original discount proportionally over the remaining un-invoiced quantity.
-            line.discountAmount.mul(reservation.invoicedQty).div(line.quantity).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP),
-          );
+          const remainingDiscount = line.discountAmount.minus(reservation.invoicedDiscount);
           const discount = quantity.equals(remainingOrderQuantity)
             ? remainingDiscount
             : remainingDiscount.mul(quantity).div(remainingOrderQuantity).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
@@ -187,7 +183,12 @@ export class InvoicesService {
         for (const { reservation, quantity } of invoiceableLines) {
           await tx.stockReservation.update({
             where: { id: reservation.id },
-            data: { invoicedQty: reservation.invoicedQty.plus(quantity) },
+            data: {
+              invoicedQty: reservation.invoicedQty.plus(quantity),
+              invoicedDiscount: reservation.invoicedDiscount.plus(
+                invoiceLines.find((line) => line.salesOrderLineId === reservation.orderLineId)?.discountAmount ?? new Prisma.Decimal(0),
+              ),
+            },
           });
         }
         await tx.auditLog.create({
@@ -219,9 +220,15 @@ export class InvoicesService {
     return invoice;
   }
 
+  private hasAddress(value: Prisma.JsonValue | null): boolean {
+    return typeof value === 'object' && value !== null && !Array.isArray(value) && Object.keys(value).length > 0;
+  }
+
   private getFinancialYear(date: Date): string {
-    const year = date.getUTCFullYear();
-    const start = date.getUTCMonth() >= 3 ? year : year - 1;
+    // India financial year boundary is midnight IST on 1 April.
+    const indiaDate = new Date(date.getTime() + 330 * 60 * 1000);
+    const year = indiaDate.getUTCFullYear();
+    const start = indiaDate.getUTCMonth() >= 3 ? year : year - 1;
     return `${start}-${String(start + 1).slice(-2)}`;
   }
 
