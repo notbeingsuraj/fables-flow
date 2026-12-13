@@ -7,7 +7,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 export class RetailersService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async findAll(organizationId: string, query: PaginationQuery) {
+  async findAll(organizationId: string, query: PaginationQuery): Promise<unknown> {
     const { page, limit, q } = query;
     const where: Prisma.RetailerWhereInput = {
       organizationId,
@@ -34,7 +34,7 @@ export class RetailersService {
     return { data, meta: { totalCount, page, limit, totalPages: Math.ceil(totalCount / limit) } };
   }
 
-  async findOne(organizationId: string, id: string) {
+  async findOne(organizationId: string, id: string): Promise<unknown> {
     const retailer = await this.prisma.retailer.findFirst({
       where: { id, organizationId, deletedAt: null },
     });
@@ -42,7 +42,7 @@ export class RetailersService {
     return retailer;
   }
 
-  async create(organizationId: string, input: CreateRetailerInput) {
+  async create(organizationId: string, input: CreateRetailerInput): Promise<unknown> {
     if (!organizationId) throw new BadRequestException('Organization context is required');
     try {
       return await this.prisma.retailer.create({
@@ -69,7 +69,7 @@ export class RetailersService {
     }
   }
 
-  async update(organizationId: string, id: string, input: UpdateRetailerInput) {
+  async update(organizationId: string, id: string, input: UpdateRetailerInput): Promise<unknown> {
     await this.findOne(organizationId, id);
     const data: Prisma.RetailerUpdateManyMutationInput = {
       ...(input.name !== undefined ? { name: input.name } : {}),
