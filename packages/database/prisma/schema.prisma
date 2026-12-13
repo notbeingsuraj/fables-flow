@@ -32,12 +32,26 @@ model Organization {
   planTier         PlanTier             @default(STARTER) @map("plan_tier")
   status           OrgStatus            @default(ACTIVE)
   stripeCustomerId String?              @map("stripe_customer_id") @db.VarChar(255)
+  legalName        String?              @map("legal_name") @db.VarChar(255)
+  gstin            String?              @db.VarChar(15)
+  gstStateCode     String?              @map("gst_state_code") @db.VarChar(2)
+  registeredAddress Json?               @map("registered_address")
   
   settings         OrganizationSetting?
   users            User[]
   roles            Role[]
   auditLogs        AuditLog[]
   featureFlags     FeatureFlag[]
+  retailers        Retailer[]
+  products         Product[]
+  warehouses       Warehouse[]
+  stockMovements   StockMovement[]
+  salesOrders      SalesOrder[]
+  stockReservations StockReservation[]
+  idempotencyRecords IdempotencyRecord[]
+  invoices          Invoice[]
+  financialSequences FinancialSequence[]
+  paymentReceipts PaymentReceipt[]
 
   createdAt        DateTime             @default(now()) @map("created_at")
   updatedAt        DateTime             @updatedAt @map("updated_at")
@@ -66,7 +80,7 @@ model User {
   organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   
   roleId          String       @map("role_id") @db.Uuid
-  role            Role         @relation(fields: [roleId], references: [id])
+  role            Role         @relation(fields: [organizationId, roleId], references: [organizationId, id])
 
   email           String       @db.VarChar(255)
   passwordHash    String       @map("password_hash") @db.VarChar(255)
@@ -104,6 +118,7 @@ model Role {
   updatedAt      DateTime         @updatedAt @map("updated_at")
 
   @@unique([organizationId, name])
+  @@unique([organizationId, id])
   @@map("roles")
 }
 
@@ -178,3 +193,469 @@ model FeatureFlag {
   @@map("feature_flags")
 }
 
+// -----------------------------------------------------------------------------
+// Distributor Operations — Phase 2
+// All operational records carry organizationId. Composite tenant-aware
+// foreign keys prevent linking a record to another organization's data.
+// -----------------------------------------------------------------------------
+
+enum RetailerStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum SalesOrderTaxMode {
+  INTRA_STATE
+  INTER_STATE
+}
+
+enum SalesOrderStatus {
+  DRAFT
+  CONFIRMED
+  PARTIALLY_FULFILLED
+  FULFILLED
+  CANCELLED
+}
+
+enum StockMovementType {
+  OPENING
+  PURCHASE_RECEIPT
+  SALE_DISPATCH
+  CUSTOMER_RETURN
+  SUPPLIER_RETURN
+  ADJUSTMENT_IN
+  ADJUSTMENT_OUT
+  TRANSFER_IN
+  TRANSFER_OUT
+}
+
+model Retailer {
+  id             String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String         @map("organization_id") @db.Uuid
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String         @db.VarChar(200)
+  contactName    String?        @map("contact_name") @db.VarChar(150)
+  phone          String?        @db.VarChar(20)
+  email          String?        @db.VarChar(255)
+  gstin          String?        @db.VarChar(15)
+  placeOfSupplyStateCode String? @map("place_of_supply_state_code") @db.VarChar(2)
+  billingAddress Json?          @map("billing_address")
+  shippingAddress Json?         @map("shipping_address")
+  creditLimit    Decimal        @default(0) @map("credit_limit") @db.Decimal(14, 2)
+  creditDays     Int            @default(0) @map("credit_days")
+  openingBalance Decimal        @default(0) @map("opening_balance") @db.Decimal(14, 2)
+  status         RetailerStatus @default(ACTIVE)
+  salesOrders    SalesOrder[]
+  invoices       Invoice[]
+  paymentReceipts PaymentReceipt[]
+  notes          String?        @db.Text
+  createdAt      DateTime       @default(now()) @map("created_at")
+  updatedAt      DateTime       @updatedAt @map("updated_at")
+  deletedAt      DateTime?      @map("deleted_at")
+
+  @@unique([organizationId, id])
+  @@index([organizationId, name])
+  @@index([organizationId, phone])
+  @@index([organizationId, gstin])
+  @@map("retailers")
+}
+
+model Product {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  sku            String       @db.VarChar(80)
+  name           String       @db.VarChar(200)
+  description    String?      @db.Text
+  hsnCode        String?      @map("hsn_code") @db.VarChar(20)
+  unit           String       @default("PCS") @db.VarChar(20)
+  gstRate        Decimal      @default(0) @map("gst_rate") @db.Decimal(5, 2)
+  sellingPrice   Decimal      @default(0) @map("selling_price") @db.Decimal(14, 2)
+  purchaseCost   Decimal      @default(0) @map("purchase_cost") @db.Decimal(14, 2)
+  reorderLevel   Decimal      @default(0) @map("reorder_level") @db.Decimal(14, 3)
+  isActive       Boolean      @default(true) @map("is_active")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+  deletedAt      DateTime?    @map("deleted_at")
+  stockMovements StockMovement[]
+  salesOrderLines SalesOrderLine[]
+  stockReservations StockReservation[]
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, sku])
+  @@index([organizationId, name])
+  @@map("products")
+}
+
+model Warehouse {
+  id             String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String          @map("organization_id") @db.Uuid
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String          @db.VarChar(150)
+  code           String          @db.VarChar(40)
+  address        Json?
+  isDefault      Boolean         @default(false) @map("is_default")
+  isActive       Boolean         @default(true) @map("is_active")
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @updatedAt @map("updated_at")
+  stockMovements StockMovement[]
+  salesOrders    SalesOrder[]
+  stockReservations StockReservation[]
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, code])
+  @@index([organizationId, name])
+  @@map("warehouses")
+}
+
+model StockMovement {
+  id             String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String            @map("organization_id") @db.Uuid
+  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  productId      String            @map("product_id") @db.Uuid
+  product        Product           @relation(fields: [organizationId, productId], references: [organizationId, id], onDelete: Restrict)
+  warehouseId    String            @map("warehouse_id") @db.Uuid
+  warehouse      Warehouse         @relation(fields: [organizationId, warehouseId], references: [organizationId, id], onDelete: Restrict)
+  movementType   StockMovementType @map("movement_type")
+  quantity       Decimal           @db.Decimal(14, 3)
+  unitCost       Decimal?          @map("unit_cost") @db.Decimal(14, 2)
+  referenceType  String?           @map("reference_type") @db.VarChar(50)
+  referenceId    String?           @map("reference_id") @db.Uuid
+  reason         String?           @db.Text
+  createdBy      String?           @map("created_by") @db.Uuid
+  createdAt      DateTime          @default(now()) @map("created_at")
+
+  @@index([organizationId, productId, warehouseId, createdAt])
+  @@index([organizationId, referenceType, referenceId])
+  @@map("stock_movements")
+}
+
+
+// -----------------------------------------------------------------------------
+// Order-to-Cash — Phase 3 foundation
+// Orders are commercial commitments. Reservations are separate from physical
+// stock movements; dispatch will write SALE_DISPATCH ledger entries.
+// -----------------------------------------------------------------------------
+
+enum InvoiceStatus {
+  ISSUED
+  VOIDED
+}
+
+enum InvoicePaymentStatus {
+  UNPAID
+  PARTIALLY_PAID
+  PAID
+}
+
+enum PaymentMethod {
+  CASH
+  UPI
+  BANK_TRANSFER
+  CHEQUE
+  CARD
+  OTHER
+}
+
+enum PaymentReceiptStatus {
+  ACTIVE
+  REVERSED
+}
+
+model FinancialSequence {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  documentType   String       @map("document_type") @db.VarChar(40)
+  financialYear  String       @map("financial_year") @db.VarChar(9)
+  prefix         String       @db.VarChar(12)
+  nextNumber     Int          @default(1) @map("next_number")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+
+  @@unique([organizationId, documentType, financialYear])
+  @@map("financial_sequences")
+}
+
+model Invoice {
+  id                    String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId        String               @map("organization_id") @db.Uuid
+  organization          Organization         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  invoiceNumber         String               @map("invoice_number") @db.VarChar(16)
+  financialYear         String               @map("financial_year") @db.VarChar(9)
+  salesOrderId          String               @map("sales_order_id") @db.Uuid
+  salesOrder            SalesOrder           @relation(fields: [organizationId, salesOrderId], references: [organizationId, id], onDelete: Restrict)
+  retailerId            String               @map("retailer_id") @db.Uuid
+  retailer              Retailer             @relation(fields: [organizationId, retailerId], references: [organizationId, id], onDelete: Restrict)
+  status                InvoiceStatus        @default(ISSUED)
+  paymentStatus         InvoicePaymentStatus @default(UNPAID) @map("payment_status")
+  amountPaid            Decimal              @default(0) @map("amount_paid") @db.Decimal(14, 2)
+  receiptAllocations    ReceiptAllocation[]
+  creditNotes           CreditNote[]
+  creditNoteTotal       Decimal              @default(0) @map("credit_note_total") @db.Decimal(14, 2)
+  invoiceDate           DateTime             @default(now()) @map("invoice_date")
+  placeOfSupplyStateCode String              @map("place_of_supply_state_code") @db.VarChar(2)
+  sellerSnapshot        Json                 @map("seller_snapshot")
+  buyerSnapshot         Json                 @map("buyer_snapshot")
+  subtotal              Decimal              @db.Decimal(14, 2)
+  discountTotal         Decimal              @map("discount_total") @db.Decimal(14, 2)
+  taxableTotal          Decimal              @map("taxable_total") @db.Decimal(14, 2)
+  cgstTotal             Decimal              @map("cgst_total") @db.Decimal(14, 2)
+  sgstTotal             Decimal              @map("sgst_total") @db.Decimal(14, 2)
+  igstTotal             Decimal              @map("igst_total") @db.Decimal(14, 2)
+  grandTotal            Decimal              @map("grand_total") @db.Decimal(14, 2)
+  createdBy             String               @map("created_by") @db.Uuid
+  lines                 InvoiceLine[]
+  createdAt             DateTime             @default(now()) @map("created_at")
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, invoiceNumber])
+  @@index([organizationId, invoiceDate])
+  @@index([organizationId, retailerId, invoiceDate])
+  @@map("invoices")
+}
+
+enum CreditNoteStatus {
+  ISSUED
+  VOIDED
+}
+
+model CreditNote {
+  id                String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId    String           @map("organization_id") @db.Uuid
+  invoiceId         String           @map("invoice_id") @db.Uuid
+  invoice           Invoice          @relation(fields: [organizationId, invoiceId], references: [organizationId, id], onDelete: Restrict)
+  creditNoteNumber String           @map("credit_note_number") @db.VarChar(20)
+  financialYear    String           @map("financial_year") @db.VarChar(9)
+  status           CreditNoteStatus @default(ISSUED)
+  reason           String           @db.VarChar(500)
+  issueDate        DateTime         @default(now()) @map("issue_date")
+  subtotal         Decimal          @db.Decimal(14, 2)
+  discountTotal    Decimal          @default(0) @map("discount_total") @db.Decimal(14, 2)
+  taxableTotal     Decimal          @map("taxable_total") @db.Decimal(14, 2)
+  cgstTotal        Decimal          @default(0) @map("cgst_total") @db.Decimal(14, 2)
+  sgstTotal        Decimal          @default(0) @map("sgst_total") @db.Decimal(14, 2)
+  igstTotal        Decimal          @default(0) @map("igst_total") @db.Decimal(14, 2)
+  grandTotal       Decimal          @map("grand_total") @db.Decimal(14, 2)
+  createdBy        String           @map("created_by") @db.Uuid
+  lines            CreditNoteLine[]
+  createdAt        DateTime         @default(now()) @map("created_at")
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, creditNoteNumber])
+  @@index([organizationId, invoiceId, issueDate])
+  @@map("credit_notes")
+}
+
+model CreditNoteLine {
+  id                String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId    String      @map("organization_id") @db.Uuid
+  creditNoteId      String      @map("credit_note_id") @db.Uuid
+  creditNote        CreditNote  @relation(fields: [organizationId, creditNoteId], references: [organizationId, id], onDelete: Restrict)
+  invoiceLineId     String      @map("invoice_line_id") @db.Uuid
+  invoiceLine       InvoiceLine @relation(fields: [organizationId, invoiceLineId], references: [organizationId, id], onDelete: Restrict)
+  skuSnapshot       String      @map("sku_snapshot") @db.VarChar(80)
+  descriptionSnapshot String    @map("description_snapshot") @db.VarChar(200)
+  hsnCodeSnapshot   String      @map("hsn_code_snapshot") @db.VarChar(20)
+  unitSnapshot      String      @map("unit_snapshot") @db.VarChar(20)
+  gstRateSnapshot   Decimal     @map("gst_rate_snapshot") @db.Decimal(5, 2)
+  quantity          Decimal     @db.Decimal(14, 3)
+  subtotal          Decimal     @db.Decimal(14, 2)
+  discountAmount    Decimal     @default(0) @map("discount_amount") @db.Decimal(14, 2)
+  taxableValue      Decimal     @map("taxable_value") @db.Decimal(14, 2)
+  cgstAmount        Decimal     @default(0) @map("cgst_amount") @db.Decimal(14, 2)
+  sgstAmount        Decimal     @default(0) @map("sgst_amount") @db.Decimal(14, 2)
+  igstAmount        Decimal     @default(0) @map("igst_amount") @db.Decimal(14, 2)
+  lineTotal         Decimal     @map("line_total") @db.Decimal(14, 2)
+  createdAt         DateTime    @default(now()) @map("created_at")
+
+  @@index([organizationId, creditNoteId])
+  @@index([organizationId, invoiceLineId])
+  @@map("credit_note_lines")
+}
+
+model PaymentReceipt {
+  id             String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String              @map("organization_id") @db.Uuid
+  organization   Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  receiptNumber  String              @map("receipt_number") @db.VarChar(24)
+  retailerId     String              @map("retailer_id") @db.Uuid
+  retailer       Retailer            @relation(fields: [organizationId, retailerId], references: [organizationId, id], onDelete: Restrict)
+  amount         Decimal             @db.Decimal(14, 2)
+  method         PaymentMethod
+  status         PaymentReceiptStatus @default(ACTIVE)
+  reversedAt     DateTime?            @map("reversed_at")
+  reversedBy     String?              @map("reversed_by") @db.Uuid
+  reversalReason String?              @map("reversal_reason") @db.VarChar(500)
+  reference      String?             @db.VarChar(120)
+  receivedAt     DateTime            @map("received_at")
+  notes          String?             @db.Text
+  createdBy      String              @map("created_by") @db.Uuid
+  allocations    ReceiptAllocation[]
+  createdAt      DateTime            @default(now()) @map("created_at")
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, receiptNumber])
+  @@index([organizationId, retailerId, receivedAt])
+  @@map("payment_receipts")
+}
+
+model ReceiptAllocation {
+  id             String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String         @map("organization_id") @db.Uuid
+  receiptId      String         @map("receipt_id") @db.Uuid
+  receipt        PaymentReceipt @relation(fields: [organizationId, receiptId], references: [organizationId, id], onDelete: Restrict)
+  invoiceId      String         @map("invoice_id") @db.Uuid
+  invoice        Invoice        @relation(fields: [organizationId, invoiceId], references: [organizationId, id], onDelete: Restrict)
+  amount         Decimal        @db.Decimal(14, 2)
+  createdAt      DateTime       @default(now()) @map("created_at")
+
+  @@unique([organizationId, id])
+  @@index([organizationId, invoiceId])
+  @@index([organizationId, receiptId])
+  @@map("receipt_allocations")
+}
+
+model InvoiceLine {
+  id                String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId    String      @map("organization_id") @db.Uuid
+  invoiceId         String      @map("invoice_id") @db.Uuid
+  invoice           Invoice     @relation(fields: [organizationId, invoiceId], references: [organizationId, id], onDelete: Restrict)
+  salesOrderLineId  String      @map("sales_order_line_id") @db.Uuid
+  salesOrderLine    SalesOrderLine @relation(fields: [organizationId, salesOrderLineId], references: [organizationId, id], onDelete: Restrict)
+  skuSnapshot       String      @map("sku_snapshot") @db.VarChar(80)
+  descriptionSnapshot String    @map("description_snapshot") @db.VarChar(200)
+  hsnCodeSnapshot   String      @map("hsn_code_snapshot") @db.VarChar(20)
+  unitSnapshot      String      @map("unit_snapshot") @db.VarChar(20)
+  gstRateSnapshot   Decimal     @map("gst_rate_snapshot") @db.Decimal(5, 2)
+  quantity          Decimal     @db.Decimal(14, 3)
+  unitPrice         Decimal     @map("unit_price") @db.Decimal(14, 2)
+  discountAmount    Decimal     @default(0) @map("discount_amount") @db.Decimal(14, 2)
+  taxableValue      Decimal     @map("taxable_value") @db.Decimal(14, 2)
+  cgstAmount        Decimal     @default(0) @map("cgst_amount") @db.Decimal(14, 2)
+  sgstAmount        Decimal     @default(0) @map("sgst_amount") @db.Decimal(14, 2)
+  igstAmount        Decimal     @default(0) @map("igst_amount") @db.Decimal(14, 2)
+  lineTotal         Decimal     @map("line_total") @db.Decimal(14, 2)
+  creditedQty       Decimal     @default(0) @map("credited_qty") @db.Decimal(14, 3)
+  creditedDiscount  Decimal     @default(0) @map("credited_discount") @db.Decimal(14, 2)
+  creditedTaxable   Decimal     @default(0) @map("credited_taxable") @db.Decimal(14, 2)
+  creditedCgst      Decimal     @default(0) @map("credited_cgst") @db.Decimal(14, 2)
+  creditedSgst      Decimal     @default(0) @map("credited_sgst") @db.Decimal(14, 2)
+  creditedIgst      Decimal     @default(0) @map("credited_igst") @db.Decimal(14, 2)
+  creditedTotal     Decimal     @default(0) @map("credited_total") @db.Decimal(14, 2)
+  creditNoteLines   CreditNoteLine[]
+  createdAt         DateTime    @default(now()) @map("created_at")
+
+  @@unique([organizationId, id])
+  @@index([organizationId, invoiceId])
+  @@index([organizationId, salesOrderLineId])
+  @@map("invoice_lines")
+}
+
+model SalesOrder {
+  id                String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId    String           @map("organization_id") @db.Uuid
+  organization      Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  orderNumber       String           @map("order_number") @db.VarChar(50)
+  retailerId        String           @map("retailer_id") @db.Uuid
+  retailer          Retailer         @relation(fields: [organizationId, retailerId], references: [organizationId, id], onDelete: Restrict)
+  warehouseId       String           @map("warehouse_id") @db.Uuid
+  warehouse         Warehouse        @relation(fields: [organizationId, warehouseId], references: [organizationId, id], onDelete: Restrict)
+  status            SalesOrderStatus @default(DRAFT)
+  taxMode           SalesOrderTaxMode @map("tax_mode")
+  placeOfSupplyStateCode String?      @map("place_of_supply_state_code") @db.VarChar(2)
+  orderDate         DateTime         @default(now()) @map("order_date")
+  expectedDeliveryAt DateTime?       @map("expected_delivery_at")
+  notes             String?          @db.Text
+  subtotal          Decimal          @default(0) @db.Decimal(14, 2)
+  discountTotal     Decimal          @default(0) @map("discount_total") @db.Decimal(14, 2)
+  taxTotal          Decimal          @default(0) @map("tax_total") @db.Decimal(14, 2)
+  grandTotal        Decimal          @default(0) @map("grand_total") @db.Decimal(14, 2)
+  createdBy         String?          @map("created_by") @db.Uuid
+  confirmedAt       DateTime?        @map("confirmed_at")
+  fulfilledAt       DateTime?        @map("fulfilled_at")
+  cancelledAt       DateTime?        @map("cancelled_at")
+  lines             SalesOrderLine[]
+  reservations      StockReservation[]
+  invoices          Invoice[]
+  createdAt         DateTime         @default(now()) @map("created_at")
+  updatedAt         DateTime         @updatedAt @map("updated_at")
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, orderNumber])
+  @@index([organizationId, status, orderDate])
+  @@index([organizationId, retailerId, orderDate])
+  @@map("sales_orders")
+}
+
+model SalesOrderLine {
+  id                String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId    String      @map("organization_id") @db.Uuid
+  orderId           String      @map("order_id") @db.Uuid
+  order             SalesOrder  @relation(fields: [organizationId, orderId], references: [organizationId, id], onDelete: Cascade)
+  productId         String      @map("product_id") @db.Uuid
+  product           Product     @relation(fields: [organizationId, productId], references: [organizationId, id], onDelete: Restrict)
+  skuSnapshot       String      @map("sku_snapshot") @db.VarChar(80)
+  productNameSnapshot String    @map("product_name_snapshot") @db.VarChar(200)
+  hsnCodeSnapshot   String?     @map("hsn_code_snapshot") @db.VarChar(20)
+  unitSnapshot      String      @map("unit_snapshot") @db.VarChar(20)
+  gstRateSnapshot   Decimal     @map("gst_rate_snapshot") @db.Decimal(5, 2)
+  unitPrice         Decimal     @map("unit_price") @db.Decimal(14, 2)
+  quantity          Decimal     @db.Decimal(14, 3)
+  discountAmount    Decimal     @default(0) @map("discount_amount") @db.Decimal(14, 2)
+  taxableValue      Decimal     @map("taxable_value") @db.Decimal(14, 2)
+  cgstAmount        Decimal     @default(0) @map("cgst_amount") @db.Decimal(14, 2)
+  sgstAmount        Decimal     @default(0) @map("sgst_amount") @db.Decimal(14, 2)
+  igstAmount        Decimal     @default(0) @map("igst_amount") @db.Decimal(14, 2)
+  lineTotal         Decimal     @map("line_total") @db.Decimal(14, 2)
+  reservation       StockReservation?
+  invoiceLines      InvoiceLine[]
+  createdAt         DateTime    @default(now()) @map("created_at")
+
+  @@unique([organizationId, id])
+  @@index([organizationId, orderId])
+  @@map("sales_order_lines")
+}
+
+model StockReservation {
+  id             String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String        @map("organization_id") @db.Uuid
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  orderId        String        @map("order_id") @db.Uuid
+  order          SalesOrder    @relation(fields: [organizationId, orderId], references: [organizationId, id], onDelete: Cascade)
+  orderLineId    String        @unique @map("order_line_id") @db.Uuid
+  orderLine      SalesOrderLine @relation(fields: [organizationId, orderLineId], references: [organizationId, id], onDelete: Cascade)
+  productId      String        @map("product_id") @db.Uuid
+  product        Product       @relation(fields: [organizationId, productId], references: [organizationId, id], onDelete: Restrict)
+  warehouseId    String        @map("warehouse_id") @db.Uuid
+  warehouse      Warehouse     @relation(fields: [organizationId, warehouseId], references: [organizationId, id], onDelete: Restrict)
+  quantity       Decimal       @db.Decimal(14, 3)
+  fulfilledQty   Decimal       @default(0) @map("fulfilled_qty") @db.Decimal(14, 3)
+  invoicedQty    Decimal       @default(0) @map("invoiced_qty") @db.Decimal(14, 3)
+  invoicedDiscount Decimal      @default(0) @map("invoiced_discount") @db.Decimal(14, 2)
+  releasedQty    Decimal       @default(0) @map("released_qty") @db.Decimal(14, 3)
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+
+  @@unique([organizationId, orderLineId])
+  @@index([organizationId, productId, warehouseId])
+  @@index([organizationId, orderId])
+  @@map("stock_reservations")
+}
+
+
+model IdempotencyRecord {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  actorId        String       @map("actor_id") @db.Uuid
+  operation      String       @db.VarChar(100)
+  key            String       @db.VarChar(255)
+  requestHash    String       @map("request_hash") @db.VarChar(64)
+  response       Json?
+  createdAt      DateTime     @default(now()) @map("created_at")
+
+  @@unique([organizationId, actorId, operation, key])
+  @@index([organizationId, createdAt])
+  @@map("idempotency_records")
+}

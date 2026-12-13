@@ -4,12 +4,13 @@ import { PassportModule } from '@nestjs/passport';
 import { AuthService } from './auth.service';
 import { AuthController } from './auth.controller';
 import { JwtStrategy } from './jwt.strategy';
+import { getJwtSecret } from '../../core/security/jwt-secret';
 
 @Module({
   imports: [
     PassportModule,
     JwtModule.register({
-      secret: process.env['JWT_SECRET'] || 'super-secret-default-key-change-me',
+      secret: getJwtSecret(),
     }),
   ],
   controllers: [AuthController],

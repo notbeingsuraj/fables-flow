@@ -3,6 +3,7 @@ import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import type { JwtPayload } from '@fables-flow/types';
 import { PrismaService } from '../../prisma/prisma.service';
+import { getJwtSecret } from '../../core/security/jwt-secret';
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
@@ -10,7 +11,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
-      secretOrKey: process.env['JWT_SECRET'] || 'super-secret-default-key-change-me',
+      secretOrKey: getJwtSecret(),
     });
   }
 
@@ -19,24 +20,23 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       throw new UnauthorizedException('Invalid token type');
     }
 
-    // Basic validation to ensure the user still exists and isn't locked out.
-    // Tenant isolation is handled by middleware, but strategy runs before controllers.
     const user = await this.prisma.user.findFirst({
       where: {
         id: payload.sub,
         organizationId: payload.orgId,
         deletedAt: null,
       },
+      include: { organization: true },
     });
 
-    if (!user) {
-      throw new UnauthorizedException('User not found or deactivated');
+    if (!user || user.organization.status !== 'ACTIVE') {
+      throw new UnauthorizedException('User not found or organization inactive');
     }
 
     if (user.lockedAt) {
       throw new UnauthorizedException('Account is locked');
     }
 
-    return payload; // Returns payload, attached to request.user
+    return payload;
   }
 }

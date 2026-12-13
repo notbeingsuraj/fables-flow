@@ -21,7 +21,11 @@ export class AuthService {
     // Prisma $use middleware injects organizationId IF tenantStorage has it.
     // At login, tenantStorage is empty, so we must query globally.
     const user = await this.prisma.user.findFirst({
-      where: { email: input.email, deletedAt: null },
+      where: {
+        email: input.email.trim().toLowerCase(),
+        deletedAt: null,
+        organization: { is: { slug: input.organizationSlug.trim().toLowerCase() } },
+      },
       include: { organization: true },
     });
 
@@ -130,7 +134,13 @@ export class AuthService {
       }
 
       if (!activeSession) {
-        throw new UnauthorizedException('Session expired or revoked');
+        // A correctly signed refresh token with no matching active hash is a replay
+        // or revoked-session attempt. Revoke the remaining sessions for this user.
+        await this.prisma.session.updateMany({
+          where: { userId: payload.sub, isRevoked: false },
+          data: { isRevoked: true },
+        });
+        throw new UnauthorizedException('Session expired, revoked, or refresh token reused');
       }
 
       // Generate new access token
@@ -142,8 +152,29 @@ export class AuthService {
         type: 'access',
       };
       const accessToken = this.jwtService.sign(accessPayload, { expiresIn: '15m' });
+      const nextRefreshPayload: JwtPayload = { ...accessPayload, type: 'refresh' };
+      const refreshToken = this.jwtService.sign(nextRefreshPayload, { expiresIn: '7d' });
+      const refreshTokenHash = await argon2.hash(refreshToken);
 
-      return { accessToken };
+      // Rotate the refresh token on every successful use. The previous token hash
+      // is replaced atomically, making the previous token unusable.
+      const rotation = await this.prisma.session.updateMany({
+        where: {
+          id: activeSession.id,
+          refreshTokenHash: activeSession.refreshTokenHash,
+          isRevoked: false,
+          expiresAt: { gt: new Date() },
+        },
+        data: {
+          refreshTokenHash,
+          expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+        },
+      });
+      if (rotation.count !== 1) {
+        throw new UnauthorizedException('Refresh token was already used');
+      }
+
+      return { accessToken, refreshToken };
     } catch {
       throw new UnauthorizedException('Invalid refresh token');
     }

@@ -9,6 +9,7 @@ interface PrismaMiddlewareParams {
   args: {
     where?: Record<string, unknown>;
     data?: Record<string, unknown> | Record<string, unknown>[];
+    create?: Record<string, unknown>;
   };
   dataPath: string[];
   runInTransaction: boolean;
@@ -37,8 +38,22 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
           'OrganizationSetting',
           'User',
           'Role',
-          'RolePermission',
           'AuditLog',
+          'Retailer',
+          'Product',
+          'Warehouse',
+          'StockMovement',
+          'SalesOrder',
+          'SalesOrderLine',
+          'StockReservation',
+          'IdempotencyRecord',
+          'Invoice',
+          'InvoiceLine',
+          'FinancialSequence',
+          'PaymentReceipt',
+          'ReceiptAllocation',
+          'CreditNote',
+          'CreditNoteLine',
         ];
 
         if (tenantId && params.model && tenantEntities.includes(params.model)) {
@@ -49,47 +64,38 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
             params.action === 'findUnique' ||
             params.action === 'findFirst' ||
             params.action === 'findMany' ||
-            params.action === 'count'
-          ) {
-            // Downgrade findUnique → findFirst because we're adding organizationId
-            // which breaks uniqueness identifiers in the where clause
-            if (params.action === 'findUnique') params.action = 'findFirst';
-
-            args.where = {
-              ...args.where,
-              organizationId: args.where?.['organizationId'] ?? tenantId,
-            };
-          }
-
-          // ── WRITE OPS ─────────────────────────────────────────────────────────────
-          if (
+            params.action === 'count' ||
             params.action === 'update' ||
             params.action === 'updateMany' ||
             params.action === 'delete' ||
-            params.action === 'deleteMany'
+            params.action === 'deleteMany' ||
+            params.action === 'upsert'
           ) {
-            if (params.action === 'update') params.action = 'updateMany';
-            if (params.action === 'delete') params.action = 'deleteMany';
-
+            // Prisma supports additional non-unique filters alongside a unique key.
+            // Preserve single-row update/delete semantics while enforcing tenant scope.
             args.where = {
               ...args.where,
-              organizationId: args.where?.['organizationId'] ?? tenantId,
+              organizationId: tenantId,
             };
           }
 
           // ── CREATE OPS ────────────────────────────────────────────────────────────
           if (params.action === 'create') {
             const data = args.data as Record<string, unknown>;
-            if (data && data['organizationId'] === undefined) {
+            if (data) {
               data['organizationId'] = tenantId;
             }
+          }
+
+          if (params.action === 'upsert' && args.create) {
+            args.create.organizationId = tenantId;
           }
 
           if (params.action === 'createMany') {
             if (Array.isArray(args.data)) {
               args.data = (args.data as Record<string, unknown>[]).map((item) => ({
                 ...item,
-                organizationId: item['organizationId'] ?? tenantId,
+                organizationId: tenantId,
               }));
             }
           }

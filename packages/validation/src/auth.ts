@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 export const loginSchema = z.object({
+  organizationSlug: z.string().trim().min(2).max(255),
   email: z.string().email(),
   password: z.string().min(1, 'Password is required'),
 });

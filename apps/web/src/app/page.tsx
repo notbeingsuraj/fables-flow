@@ -16,7 +16,7 @@ export default function HomePage() {
     <AppShell user={{ name: 'Suraj Kumar', email: 'suraj@fablesflow.com' }}>
       <PageTemplate
         title="Dashboard"
-        subtitle="Welcome back. Here's what's happening today."
+        subtitle="Demo workspace · Illustrative sample data, not live business metrics."
         actions={
           <Button size="sm" className="gap-1.5">
             <Plus className="h-3.5 w-3.5" />
