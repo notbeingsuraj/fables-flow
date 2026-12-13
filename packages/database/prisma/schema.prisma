@@ -245,6 +245,7 @@ model Retailer {
   openingBalance Decimal        @default(0) @map("opening_balance") @db.Decimal(14, 2)
   status         RetailerStatus @default(ACTIVE)
   salesOrders    SalesOrder[]
+  invoices       Invoice[]
   notes          String?        @db.Text
   createdAt      DateTime       @default(now()) @map("created_at")
   updatedAt      DateTime       @updatedAt @map("updated_at")
