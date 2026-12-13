@@ -120,7 +120,8 @@ export class PaymentsService {
 
         for (const { invoice, amount } of allocations) {
           const amountPaid = invoice.amountPaid.plus(amount);
-          const paymentStatus = amountPaid.greaterThanOrEqualTo(invoice.grandTotal)
+          const netPayable = invoice.grandTotal.minus(invoice.creditNoteTotal);
+          const paymentStatus = amountPaid.greaterThanOrEqualTo(netPayable)
             ? 'PAID'
             : 'PARTIALLY_PAID';
           await tx.invoice.update({
