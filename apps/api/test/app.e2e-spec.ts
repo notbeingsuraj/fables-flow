@@ -1,15 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { Test } from '@nestjs/testing';
-import { AppModule } from '../src/app.module';
 import { AppController } from '../src/app.controller';
+import { AppService } from '../src/app.service';
 
 describe('AppController', () => {
-  it('should return health status', async () => {
-    const moduleRef = await Test.createTestingModule({
-      imports: [AppModule],
-    }).compile();
-
-    const controller = moduleRef.get(AppController);
+  it('should return health status', () => {
+    // Health response is a pure application concern; this test should not
+    // bootstrap authentication, open a database connection, or require secrets.
+    const controller = new AppController(new AppService());
     const result = controller.getHealth();
 
     expect(result.status).toBe('ok');
