@@ -360,7 +360,7 @@ export class SalesOrdersService {
           if (existing.requestHash !== requestHash) {
             throw new ConflictException('Idempotency key was already used with a different request');
           }
-          if (existing.response) return existing.response as T;
+          if (existing.response) return existing.response as unknown as T;
           throw new ConflictException('The original request has no stored response; use a new idempotency key');
         }
         const record = await tx.idempotencyRecord.create({
@@ -369,7 +369,7 @@ export class SalesOrdersService {
         const result = await work(tx);
         await tx.idempotencyRecord.update({
           where: { id: record.id },
-          data: { response: result as Prisma.InputJsonValue },
+          data: { response: JSON.parse(JSON.stringify(result)) as Prisma.InputJsonValue },
         });
         return result;
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
@@ -377,7 +377,7 @@ export class SalesOrdersService {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         const existing = await this.prisma.idempotencyRecord.findUnique({ where: uniqueWhere });
         if (existing?.requestHash === requestHash && existing.response) {
-          return existing.response as T;
+          return existing.response as unknown as T;
         }
         if (existing && existing.requestHash !== requestHash) {
           throw new ConflictException('Idempotency key was already used with a different request');
