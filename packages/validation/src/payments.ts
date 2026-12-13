@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 const money = z.string()
-  .regex(/^\\d{1,12}(\\.\\d{1,2})?$/)
+  .regex(/^\d{1,12}(\.\d{1,2})?$/)
   .refine((value) => Number.isFinite(Number(value)) && Number(value) > 0, 'Amount must be greater than zero');
 
 export const createPaymentReceiptSchema = z.object({
