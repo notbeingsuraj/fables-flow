@@ -17,14 +17,14 @@ export class WarehousesController {
   @Get()
   @RequirePermissions('inventory.read')
   @ApiOperation({ summary: 'List active warehouses' })
-  findAll(@CurrentUser('orgId') organizationId: string) {
+  findAll(@CurrentUser('orgId') organizationId: string): Promise<unknown> {
     return this.warehousesService.findAll(organizationId);
   }
 
   @Post()
   @RequirePermissions('inventory.manage')
   @ApiOperation({ summary: 'Create a warehouse' })
-  create(@CurrentUser('orgId') organizationId: string, @Body() body: unknown) {
+  create(@CurrentUser('orgId') organizationId: string, @Body() body: unknown): Promise<unknown> {
     return this.warehousesService.create(organizationId, createWarehouseSchema.parse(body));
   }
 
@@ -35,7 +35,7 @@ export class WarehousesController {
     @CurrentUser('orgId') organizationId: string,
     @Param('id') id: string,
     @Body() body: unknown,
-  ) {
+  ): Promise<unknown> {
     return this.warehousesService.update(organizationId, id, updateWarehouseSchema.parse(body));
   }
 }
