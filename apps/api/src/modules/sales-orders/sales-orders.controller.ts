@@ -4,6 +4,7 @@ import {
   Get,
   Headers,
   Param,
+  Patch,
   Post,
   Query,
   UseGuards,
@@ -12,7 +13,8 @@ import { ApiBearerAuth, ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger
 import {
   createSalesOrderSchema,
   fulfilSalesOrderSchema,
-  salesOrderQuerySchema,\n  updateSalesOrderDraftSchema,
+  salesOrderQuerySchema,
+  updateSalesOrderDraftSchema,
 } from '@fables-flow/validation';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { RequirePermissions } from '../auth/decorators/permissions.decorator';
