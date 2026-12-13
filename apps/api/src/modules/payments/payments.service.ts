@@ -152,6 +152,100 @@ export class PaymentsService {
     );
   }
 
+
+  async reverseReceipt(
+    organizationId: string,
+    actorId: string,
+    receiptId: string,
+    key: string,
+    reason: string,
+  ): Promise<unknown> {
+    return this.runIdempotent(
+      organizationId,
+      actorId,
+      'payment.receipt.reverse',
+      key,
+      { receiptId, reason },
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM payment_receipts WHERE id = ${receiptId}::uuid AND organization_id = ${organizationId}::uuid FOR UPDATE`;
+        const receipt = await tx.paymentReceipt.findFirst({
+          where: { id: receiptId, organizationId },
+          include: { allocations: true },
+        });
+        if (!receipt) throw new NotFoundException('Payment receipt not found');
+        if (receipt.status === 'REVERSED') {
+          throw new ConflictException('Payment receipt has already been reversed');
+        }
+
+        const invoiceIds = [...new Set(receipt.allocations.map((allocation) => allocation.invoiceId))].sort();
+        for (const invoiceId of invoiceIds) {
+          await tx.$queryRaw`SELECT id FROM invoices WHERE id = ${invoiceId}::uuid AND organization_id = ${organizationId}::uuid FOR UPDATE`;
+        }
+        const invoices = await tx.invoice.findMany({
+          where: { organizationId, id: { in: invoiceIds } },
+        });
+        if (invoices.length !== invoiceIds.length) {
+          throw new ConflictException('An allocated invoice no longer exists; receipt reversal cannot be completed safely');
+        }
+        const invoiceById = new Map(invoices.map((invoice) => [invoice.id, invoice]));
+        const totalsByInvoice = new Map<string, Prisma.Decimal>();
+        for (const allocation of receipt.allocations) {
+          const previous = totalsByInvoice.get(allocation.invoiceId) ?? new Prisma.Decimal(0);
+          totalsByInvoice.set(allocation.invoiceId, previous.plus(allocation.amount));
+        }
+
+        for (const [invoiceId, reversalAmount] of totalsByInvoice) {
+          const invoice = invoiceById.get(invoiceId);
+          if (!invoice) throw new ConflictException('Allocated invoice not found');
+          if (invoice.amountPaid.lessThan(reversalAmount)) {
+            throw new ConflictException('Invoice paid balance is lower than this receipt allocation; reconcile payment history before reversal');
+          }
+          const amountPaid = invoice.amountPaid.minus(reversalAmount);
+          const netPayable = invoice.grandTotal.minus(invoice.creditNoteTotal);
+          const paymentStatus = netPayable.lessThanOrEqualTo(0) || amountPaid.greaterThanOrEqualTo(netPayable)
+            ? 'PAID'
+            : amountPaid.greaterThan(0)
+              ? 'PARTIALLY_PAID'
+              : 'UNPAID';
+          await tx.invoice.update({
+            where: { id: invoiceId },
+            data: { amountPaid, paymentStatus },
+          });
+        }
+
+        const reversed = await tx.paymentReceipt.update({
+          where: { id: receiptId },
+          data: {
+            status: 'REVERSED',
+            reversedAt: new Date(),
+            reversedBy: actorId,
+            reversalReason: reason,
+          },
+          include: { allocations: true, retailer: { select: { id: true, name: true } } },
+        });
+        await tx.auditLog.create({
+          data: {
+            organizationId,
+            actorId,
+            entityName: 'PaymentReceipt',
+            entityId: receiptId,
+            action: 'REVERSE_RECEIPT',
+            oldValues: { status: 'ACTIVE', receiptNumber: receipt.receiptNumber },
+            newValues: {
+              status: 'REVERSED',
+              reason,
+              reversedAllocationTotal: [...totalsByInvoice.values()]
+                .reduce((sum, amount) => sum.plus(amount), new Prisma.Decimal(0))
+                .toFixed(2),
+              affectedInvoiceIds: invoiceIds,
+            },
+          },
+        });
+        return reversed;
+      },
+    );
+  }
+
   async getOutstanding(organizationId: string, retailerId?: string): Promise<unknown> {
     const invoices = await this.prisma.invoice.findMany({
       where: {
