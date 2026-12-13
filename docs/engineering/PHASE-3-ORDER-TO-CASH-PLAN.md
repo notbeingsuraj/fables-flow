@@ -49,7 +49,7 @@ Acceptance criteria:
 Required invoice behavior:
 
 - Generate invoice only from fulfilled quantities, not merely confirmed order quantities.
-- Invoice number series configurable per organization and financial year; server-side sequence allocation must be concurrency-safe.
+- Invoice number series per organization and financial year; server-side sequence allocation must be concurrency-safe. The initial implementation uses an `INV` prefix and a six-digit sequence.
 - Store a permanent snapshot of seller GSTIN/address, buyer GSTIN/address, place of supply, HSN/SAC, quantities, taxable values, tax rates, and tax amounts.
 - Determine intra-state vs inter-state supply from place of supply and seller registration state. Apply CGST + SGST for intra-state and IGST for inter-state. Do not infer place of supply solely from a shipping address without an explicit validated rule.
 - Round at line/tax-component level using a documented currency precision policy. Persist calculated values; never recalculate historical invoices from current product or retailer data.
@@ -134,7 +134,7 @@ All write endpoints require permission checks, tenant context, audit logging, re
 3. Implement draft order CRUD and immutable line snapshots.
 4. Implement atomic confirmation and reservations, including concurrency tests.
 5. Implement partial fulfilment, stock dispatch, and cancellation/release.
-6. Implement invoice sequencing and immutable GST invoice snapshots.
+6. Implement invoice sequencing, seller/buyer tax-profile capture and immutable GST invoice snapshots. Initial issuance must reject incomplete GST profiles and only invoice fulfilled quantities.
 7. Implement credit notes.
 8. Implement payment receipts and many-to-many allocations.
 9. Implement receivables and ageing reconciliation.
