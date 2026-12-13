@@ -94,6 +94,74 @@ describe('SalesOrdersService', () => {
     expect(tx.idempotencyRecord.update).toHaveBeenCalledOnce();
   });
 
+
+  it('replaces draft lines and recalculates totals using current tenant product data', async () => {
+    tx.salesOrder.findFirst
+      .mockResolvedValueOnce({
+        id: 'order-a',
+        organizationId: 'org-a',
+        status: 'DRAFT',
+        retailerId: 'retailer-old',
+        warehouseId: 'warehouse-old',
+        orderDate: new Date('2026-01-01T00:00:00.000Z'),
+        expectedDeliveryAt: null,
+        notes: 'old notes',
+        grandTotal: new Prisma.Decimal('100'),
+        lines: [{ id: 'old-line' }],
+      })
+      .mockResolvedValueOnce({
+        id: 'order-a',
+        organizationId: 'org-a',
+        retailerId: 'retailer-a',
+        warehouseId: 'warehouse-a',
+        grandTotal: new Prisma.Decimal('118'),
+        lines: [{ id: 'new-line', skuSnapshot: 'SKU-001' }],
+      });
+    (tx as unknown as { salesOrderLine: { deleteMany: ReturnType<typeof vi.fn> } }).salesOrderLine = {
+      deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
+      createMany: tx.salesOrderLine.createMany,
+    };
+    tx.salesOrder.update = vi.fn().mockImplementation(({ data }: { data: Record<string, unknown> }) => ({
+      id: 'order-a',
+      organizationId: 'org-a',
+      retailerId: data.retailerId,
+      warehouseId: data.warehouseId,
+      grandTotal: data.grandTotal,
+      lines: [{ id: 'new-line', skuSnapshot: 'SKU-001' }],
+    }));
+
+    const result = await service.updateDraft('org-a', 'user-a', 'order-a', 'update-order-0001', {
+      retailerId: 'retailer-a',
+      warehouseId: 'warehouse-a',
+      taxMode: 'INTRA_STATE',
+      lines: [{ productId: 'product-a', quantity: '1' }],
+    }) as { lines: Array<{ skuSnapshot: string }> };
+
+    expect(result.lines[0]?.skuSnapshot).toBe('SKU-001');
+    expect(tx.salesOrderLine.deleteMany).toHaveBeenCalledWith({
+      where: { organizationId: 'org-a', orderId: 'order-a' },
+    });
+    expect(tx.salesOrderLine.createMany).toHaveBeenCalledOnce();
+    expect(tx.salesOrder.update).toHaveBeenCalledOnce();
+    expect(tx.auditLog.create).toHaveBeenCalled();
+  });
+
+  it('refuses to edit an order after it has been confirmed', async () => {
+    tx.salesOrder.findFirst.mockResolvedValueOnce({
+      id: 'order-a',
+      organizationId: 'org-a',
+      status: 'CONFIRMED',
+      lines: [],
+    });
+    await expect(service.updateDraft('org-a', 'user-a', 'order-a', 'update-order-0002', {
+      retailerId: 'retailer-a',
+      warehouseId: 'warehouse-a',
+      taxMode: 'INTRA_STATE',
+      lines: [{ productId: 'product-a', quantity: '1' }],
+    })).rejects.toThrow('Only draft sales orders can be edited');
+    expect(tx.salesOrderLine.createMany).not.toHaveBeenCalled();
+  });
+
   it('retries a serializable transaction conflict without changing the idempotency key', async () => {
     const serializationConflict = new Prisma.PrismaClientKnownRequestError(
       'Transaction failed due to a write conflict or a deadlock. Please retry your transaction',
