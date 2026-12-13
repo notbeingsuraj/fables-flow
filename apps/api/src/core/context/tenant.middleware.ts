@@ -20,6 +20,9 @@ export class TenantMiddleware implements NestMiddleware {
         // JwtService uses the same explicitly configured secret as AuthModule.
         // Do not introduce a second secret or a predictable fallback here.
         const payload = this.jwtService.verify<JwtPayload>(token);
+        if (payload.type !== 'access') {
+          return tenantStorage.run({ organizationId: '' }, () => next());
+        }
         return tenantStorage.run(
           {
             organizationId: payload.orgId,
