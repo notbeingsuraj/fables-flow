@@ -433,6 +433,7 @@ model SalesOrder {
   warehouse         Warehouse        @relation(fields: [organizationId, warehouseId], references: [organizationId, id], onDelete: Restrict)
   status            SalesOrderStatus @default(DRAFT)
   taxMode           SalesOrderTaxMode @map("tax_mode")
+  placeOfSupplyStateCode String?      @map("place_of_supply_state_code") @db.VarChar(2)
   orderDate         DateTime         @default(now()) @map("order_date")
   expectedDeliveryAt DateTime?       @map("expected_delivery_at")
   notes             String?          @db.Text
