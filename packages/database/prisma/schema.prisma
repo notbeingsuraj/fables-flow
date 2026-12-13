@@ -357,6 +357,11 @@ enum PaymentMethod {
   OTHER
 }
 
+enum PaymentReceiptStatus {
+  ACTIVE
+  REVERSED
+}
+
 model FinancialSequence {
   id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   organizationId String       @map("organization_id") @db.Uuid
@@ -478,6 +483,10 @@ model PaymentReceipt {
   retailer       Retailer            @relation(fields: [organizationId, retailerId], references: [organizationId, id], onDelete: Restrict)
   amount         Decimal             @db.Decimal(14, 2)
   method         PaymentMethod
+  status         PaymentReceiptStatus @default(ACTIVE)
+  reversedAt     DateTime?            @map("reversed_at")
+  reversedBy     String?              @map("reversed_by") @db.Uuid
+  reversalReason String?              @map("reversal_reason") @db.VarChar(500)
   reference      String?             @db.VarChar(120)
   receivedAt     DateTime            @map("received_at")
   notes          String?             @db.Text
