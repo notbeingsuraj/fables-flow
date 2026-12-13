@@ -11,6 +11,7 @@ import {
 import { ApiBearerAuth, ApiHeader, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   createSalesOrderSchema,
+  fulfilSalesOrderSchema,
   salesOrderQuerySchema,
 } from '@fables-flow/validation';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
@@ -75,6 +76,26 @@ export class SalesOrdersController {
     @Headers('idempotency-key') key: string,
   ): Promise<unknown> {
     return this.salesOrders.confirm(organizationId, actorId, id, key);
+  }
+
+  @Post(':id/fulfil')
+  @RequirePermissions('sales-orders.manage')
+  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  @ApiOperation({ summary: 'Dispatch reserved stock for some or all order lines' })
+  fulfil(
+    @CurrentUser('orgId') organizationId: string,
+    @CurrentUser('sub') actorId: string,
+    @Param('id') id: string,
+    @Headers('idempotency-key') key: string,
+    @Body() body: unknown,
+  ): Promise<unknown> {
+    return this.salesOrders.fulfil(
+      organizationId,
+      actorId,
+      id,
+      key,
+      fulfilSalesOrderSchema.parse(body),
+    );
   }
 
   @Post(':id/cancel')
